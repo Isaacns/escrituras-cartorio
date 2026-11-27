@@ -378,10 +378,88 @@ const API_TOKEN = 'esc26_Iwixi5YcF50Oii1LpmYtdAEJmts4HDeXGZKu8kWryCA';
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const LSKEY = 'cpf_esc26_v4';
 const PACOTE = 4, VAL_ER = 60, VAL_GRAF = 15;
-const APP_VERSION = '2.3.2'; // Portal + PWA + aviso de versão nova/Novidades (§19)
+
+// Acordo novo com o cartório — vale de Novembro/2026 em diante (os meses anteriores seguem a regra acima, intocada).
+// Pacote mensal R$ 750 = 2 visitas (2 × R$ 300) + 2 E/R (2 × R$ 60) + 2 impressões (2 × R$ 15).
+// Além do pacote: visita R$ 300 · E/R R$ 60 · impressão R$ 15 · diligência R$ 130 · hora além de 6h por visita R$ 70, em blocos de 30 min (R$ 35).
+const NOVO_DESDE = 10, N_VISITAS = 2, N_ER = 2, N_GRAF = 2;
+const VAL_PACOTE = 750, VAL_VISITA = 300, VAL_BLOCO = 35, MIN_VISITA = 360;
+function acordoNovo(mes) { return MONTHS.indexOf(mes) >= NOVO_DESDE; }
+function hm2min(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function dataMin(dmy, hm) { const [d, m, y] = String(dmy).split('/').map(Number), t = hm2min(hm); return (t == null || !y) ? null : Date.UTC(y, m - 1, d) / 60000 + t; }
+// Duração em minutos. Saída em outro dia (botão Encerrar) usa as datas; senão saída < chegada = virou a meia-noite.
+function minVisita(p) {
+  const a = hm2min(p.chegada), b = hm2min(p.saida); if (a == null || b == null) return null;
+  if (p.saidaData && p.saidaData !== p.data) { const x = dataMin(p.data, p.chegada), y = dataMin(p.saidaData, p.saida); return (x == null || y == null || y < x) ? null : y - x; }
+  let d = b - a; if (d < 0) d += 1440; return d;
+}
+function fmtMin(m) { return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); }
+function calcMesNovo(mes) {
+  const d = DB[mes] || emptyMonth();
+  const regs = d.registros;
+  const idasPF = d.idasPF.length;
+  const visitas = d.idasPF.map(p => {
+    const min = minVisita(p), exc = min == null ? 0 : Math.max(0, min - MIN_VISITA), blocos = Math.ceil(exc / 30);
+    return { min, exc, blocos, valor: blocos * VAL_BLOCO, aberta: !!p.chegada && !p.saida };
+  });
+  const vis_extra = Math.max(0, idasPF - N_VISITAS);
+  const blocos = visitas.reduce((s, v) => s + v.blocos, 0), horas = blocos * VAL_BLOCO;
+  const er_av = Math.max(0, regs.length - N_ER);
+  const graf_t = regs.filter(r => r.grafica === 'Sim').length, graf_av = Math.max(0, graf_t - N_GRAF);
+  const dilig = d.diligencias.reduce((s, x) => s + (x.valor || 0), 0);
+  const subtotalER = er_av * VAL_ER + graf_av * VAL_GRAF;
+  const total = VAL_PACOTE + vis_extra * VAL_VISITA + subtotalER + horas + dilig;
+  const statuses = regs.map((r, i) => i < N_ER ? 'pacote' : 'cobrado');
+  let g = 0;
+  const grafStatuses = regs.map(r => r.grafica !== 'Sim' ? 'no-graf' : (g++ < N_GRAF ? 'graf-pac' : 'graf-cob'));
+  return { novo: true, regs, er_av, graf_t, graf_av, nao_idas: 0, idasPF, idasExig: N_VISITAS, emAndamento: false,
+           bruto: subtotalER, desconto: 0, dilig, total, er_abatidas: 0, graf_abatidas: 0,
+           er_cobradas: er_av, graf_cobradas: graf_av, subtotalER, statuses, grafStatuses,
+           pacote: VAL_PACOTE, vis_extra, visitas, blocos, horas };
+}
+const crRow = (l, s, v, cls) => `<div class="cr"><div><b>${l}</b><small>${s}</small></div><span class="vv ${cls}">${v}</span></div>`;
+const repRow = (l, s, v) => `<div class="calc-detail-row"><span>${l}: ${s}</span><span>${v}</span></div>`;
+function detNovoRows(c, row) {
+  return row('Pacote mensal', `${N_VISITAS} visitas + ${N_ER} E/R + ${N_GRAF} impressões`, R(VAL_PACOTE), 'c-green')
+    + row('Visitas extras', `${c.vis_extra} × ${R(VAL_VISITA)}`, R(c.vis_extra * VAL_VISITA), 'c-blue')
+    + row('E/R avulsas', `${c.er_av} × ${R(VAL_ER)} · ${Math.min(c.regs.length, N_ER)} no pacote`, R(c.er_av * VAL_ER), 'c-blue')
+    + row('Impressões avulsas', `${c.graf_av} × ${R(VAL_GRAF)} · ${Math.min(c.graf_t, N_GRAF)} no pacote`, R(c.graf_av * VAL_GRAF), 'c-purple')
+    + row('Horas além de 6h', `${c.blocos} bloco(s) de 30 min × ${R(VAL_BLOCO)}`, R(c.horas), 'c-blue');
+}
+function visitaTempo(v) {
+  if (v.aberta) return 'em andamento';
+  if (v.min == null) return 'sem horário';
+  return fmtMin(v.min) + (v.exc ? ` · ${fmtMin(v.exc)} além de 6h` : v.min < MIN_VISITA ? ` · ${fmtMin(MIN_VISITA - v.min)} abaixo de 6h` : '');
+}
+function pfNovoHTML(c, d, ce, topo) {
+  let dots = ''; for (let i = 0; i < Math.max(N_VISITAS, c.idasPF); i++) dots += `<i class="${i < c.idasPF ? 'f' : 'x'}"></i>`;
+  const list = d.idasPF.map((p, i) => {
+    const v = c.visitas[i], val = (i >= N_VISITAS ? VAL_VISITA : 0) + v.valor;
+    const hor = p.chegada ? ` · ${esc(p.chegada)}–${p.saida ? esc(p.saida) : 'agora'}` : '';
+    const btns = ce ? `<button class="delx" title="Editar" data-id="${esc(p.id)}" onclick="openManage('pf',this.dataset.id)">✏️</button><button class="delx" title="Excluir" data-id="${esc(p.id)}" data-m="${esc(curMonth)}" onclick="delMLInline(this.dataset.id,this.dataset.m,'pf')">🗑</button>` : '';
+    return `<div class="r"><span class="dot" style="background:${v.aberta ? 'var(--warn)' : 'var(--pac)'}"></span><div class="g"><b>Visita ao cartório${i >= N_VISITAS ? ' (extra)' : ''}</b><span>${esc(p.data)}${hor} · ${visitaTempo(v)}</span></div>${val ? `<span class="v">+${R(val)}</span>` : ''}${btns}</div>`;
+  }).join('') || '<div class="nodata">Nenhuma visita registrada</div>';
+  const manual = ce ? `<div class="toolbar" style="margin-top:14px"><button class="btn ghost" onclick="openManage('pf')">+ Lançar visita à mão</button></div>` : '';
+  return `${topo}<div class="card score"><div><div class="big">${c.idasPF} <span style="font-size:19px;color:var(--muted)">de ${N_VISITAS}</span></div><div style="color:var(--muted);font-size:12.5px;margin-top:4px">visitas no pacote · cada visita extra ${R(VAL_VISITA)}</div><div style="margin-top:12px;font-size:12px;color:var(--muted)">Até 6h por visita · além disso ${R(VAL_BLOCO * 2)}/h, em blocos de 30 min${c.horas ? ` · neste mês: ${R(c.horas)}` : ''}</div></div><div class="dots">${dots}</div></div>${manual}<div class="card mini2" style="margin-top:14px">${list}</div>`;
+}
+function repVisitasNovo(c, d) {
+  const rows = d.idasPF.map((p, i) => {
+    const v = c.visitas[i];
+    const tempo = v.min == null ? '—' : fmtMin(v.min) + (v.min < MIN_VISITA ? ` (${fmtMin(MIN_VISITA - v.min)} abaixo de 6h)` : '');
+    const extra = v.exc ? `${fmtMin(v.exc)} → ${v.blocos} × 30 min` : '—';
+    const val = i < N_VISITAS ? 'Pacote' + (v.valor ? ' + ' + R(v.valor) : '') : R(VAL_VISITA + v.valor);
+    return `<tr><td>${esc(p.data)}</td><td>${esc(p.chegada || '—')}</td><td>${p.saida ? esc(p.saida) : (p.chegada ? 'em andamento' : '—')}</td><td>${tempo}</td><td>${extra}</td><td>${val}</td></tr>`;
+  }).join('');
+  return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+const APP_VERSION = '2.4.0'; // Portal + PWA + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista_portal';
 // Novidades (§19) — do CHANGELOG.md, da mais recente para a mais antiga, no que faz sentido para quem consulta
 const NOVIDADES = [
+  { v:'2.4.0', d:'27/11/2026', t:'Novo acordo com o cartório', i:[
+    'A partir de Novembro: pacote mensal de R$ 750 (2 visitas, 2 entregas/retiradas e 2 impressões). Além do pacote: visita R$ 300, entrega/retirada R$ 60, impressão R$ 15, diligência R$ 130.',
+    'Horário de chegada e saída de cada visita, com o tempo total. Até 6h está no pacote; além disso R$ 70/h, em blocos de 30 min.',
+    'Outubro para trás segue exatamente a regra antiga.' ] },
   { v:'2.3.2', d:'29/10/2026', t:'Abre no mês atual', i:[
     'O sistema agora abre sempre no mês corrente — é só entrar e já está no mês de trabalho.' ] },
   { v:'2.3.1', d:'29/10/2026', t:'Aviso de versão nova + Novidades', i:[
@@ -410,6 +488,7 @@ let DB = {}, curMonth = 'Janeiro', curSection = 'vis', curFilter = 'todos';
 // CÁLCULO CENTRAL — VERBATIM (idêntico à produção; não alterar)
 // ════════════════════════════════════════════════════════════════
 function calcMes(mes) {
+  if (acordoNovo(mes)) return calcMesNovo(mes);
   const d = DB[mes] || emptyMonth();
   const cfg = d.config || {};
   const idasExig = cfg.idasExigidas !== undefined ? cfg.idasExigidas : 4;
@@ -650,19 +729,19 @@ function renderReportMes(mes) {
         <div class="rep-kpi"><div class="rep-kpi-val" style="color:var(--pac)">${R(c.total)}</div><div class="rep-kpi-label">Total a Receber</div></div>
         <div class="rep-kpi"><div class="rep-kpi-val">${c.regs.length}</div><div class="rep-kpi-label">Total E/R realizadas</div></div>
         <div class="rep-kpi"><div class="rep-kpi-val" style="color:var(--gold)">${R(c.dilig)}</div><div class="rep-kpi-label">Diligências</div></div>
-        <div class="rep-kpi"><div class="rep-kpi-val" style="color:${c.nao_idas>0?'var(--red)':'var(--pac)'}">${c.idasPF}/${c.idasExig}</div><div class="rep-kpi-label">Idas a PF</div></div>
+        <div class="rep-kpi"><div class="rep-kpi-val" style="color:${c.nao_idas>0?'var(--red)':'var(--pac)'}">${c.idasPF}/${c.idasExig}</div><div class="rep-kpi-label">${c.novo?'Visitas':'Idas a PF'}</div></div>
       </div>
     </div>
     <div class="rep-sec">
       <h3>Cálculo Detalhado</h3>
       <div class="calc-detail">
-        <div class="calc-detail-row"><span>E/R no pacote (${Math.min(c.regs.length,PACOTE)} gratuitas)</span><span>R$ 0</span></div>
+        ${c.novo ? detNovoRows(c, repRow) : `<div class="calc-detail-row"><span>E/R no pacote (${Math.min(c.regs.length,PACOTE)} gratuitas)</span><span>R$ 0</span></div>
         <div class="calc-detail-row"><span>E/R avulsas: ${c.er_av} × ${R(VAL_ER)}</span><span>${R(c.er_av*VAL_ER)}</span></div>
         <div class="calc-detail-row"><span>Gráficas: ${c.graf_t} × ${R(VAL_GRAF)}</span><span>${R(c.graf_t*VAL_GRAF)}</span></div>
         <div class="calc-detail-row" style="font-weight:600"><span>Bruto</span><span>${R(c.bruto)}</span></div>
         ${c.emAndamento ? '<div class="calc-detail-row" style="color:var(--gold)"><span>Mês em andamento — abatimento pendente</span><span>—</span></div>'
           : c.desconto>0 ? `<div class="calc-detail-row" style="color:var(--red)"><span>Abatimento: ${c.nao_idas} não-ida(s) × (3 E/R + 3 gráf.) = ${c.er_abatidas} E/R + ${c.graf_abatidas} gráf.</span><span>− ${R(c.desconto)}</span></div>` : ''}
-        <div class="calc-detail-row" style="color:var(--blue)"><span>Subtotal E/R</span><span>${R(c.subtotalER)}</span></div>
+        <div class="calc-detail-row" style="color:var(--blue)"><span>Subtotal E/R</span><span>${R(c.subtotalER)}</span></div>`}
         <div class="calc-detail-row" style="color:var(--gold)"><span>Diligências</span><span>${R(c.dilig)}</span></div>
         <div class="calc-detail-row" style="font-weight:700"><span>TOTAL A RECEBER</span><span style="color:var(--pac)">${R(c.total)}</span></div>
       </div>
@@ -679,13 +758,13 @@ function renderReportMes(mes) {
         }).join('')}</tbody>
       </table>
     </div>
-    ${d.idasPF.length>0?`
+    ${c.novo ? (d.idasPF.length>0 ? repVisitasNovo(c,d) : '') : `${d.idasPF.length>0?`
     <div class="rep-sec">
       <h3>Idas a PF (${c.idasPF}/${c.idasExig}${c.idasExig<4?' — recesso':''})</h3>
       <table class="rep-table"><thead><tr><th>Data</th><th>Status</th></tr></thead><tbody>
         ${d.idasPF.map(p=>`<tr><td>${esc(p.data)}</td><td style="color:var(--pac);font-weight:700">✓ Realizada</td></tr>`).join('')}
       </tbody></table>
-    </div>`:''}
+    </div>`:''}`}
     ${d.diligencias.length>0?`
     <div class="rep-sec">
       <h3>Diligências</h3>
@@ -697,10 +776,10 @@ function renderReportMes(mes) {
 }
 function renderReportPeriodo(pm) {
   const months = pm.months;
-  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, subtotalER:0, bruto:0, desconto:0 };
+  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, subtotalER:0, bruto:0, desconto:0, pacote:0, visExtra:0, horas:0 };
   const rows = months.map(m => {
     const c = calcMes(m);
-    agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto;
+    agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0;
     const mk = isFechado(m) ? ' 🔒' : (c.emAndamento ? ' ⏳' : '');
     return `<tr><td>${m}${mk}</td><td>${c.regs.length}</td><td>${c.idasPF}/${c.idasExig}</td><td>${R(c.subtotalER)}</td><td>${R(c.dilig)}</td><td style="font-weight:700">${R(c.total)}</td></tr>`;
   }).join('');
@@ -720,7 +799,7 @@ function renderReportPeriodo(pm) {
       </tbody></table>
     </div>
     <div class="rep-sec"><h3>Composição do período</h3><div class="calc-detail">
-      <div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
+      ${agg.pacote?`<div class="calc-detail-row"><span>Pacotes mensais (acordo novo)</span><span>${R(agg.pacote)}</span></div><div class="calc-detail-row"><span>Visitas extras</span><span>${R(agg.visExtra)}</span></div><div class="calc-detail-row"><span>Horas além de 6h</span><span>${R(agg.horas)}</span></div>`:''}<div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
       <div class="calc-detail-row" style="color:var(--red)"><span>Abatimentos (não-idas)</span><span>− ${R(agg.desconto)}</span></div>
       <div class="calc-detail-row"><span>Subtotal E/R</span><span>${R(agg.subtotalER)}</span></div>
       <div class="calc-detail-row" style="color:var(--gold)"><span>Diligências</span><span>${R(agg.dilig)}</span></div>
@@ -732,7 +811,7 @@ function renderReportPeriodo(pm) {
 // RENDER (SOMENTE LEITURA, sem botões de escrita)
 // ════════════════════════════════════════════════════════════════
 const NAV=[["vis","Visão Geral","&#128202;",false],["reg","Registros","&#128209;",true],["pf","Idas à PF","&#127963;",true],["dil","Diligências","&#128188;",true],["fech","Fechamento","&#9989;",false],["loc","Locais","&#128205;",false],["rel","Relatórios","&#128200;",false]];
-const TITLES={vis:["Visão Geral","Panorama do mês"],reg:["Registros","Entregas e retiradas"],pf:["Idas à Polícia Federal","Comparecimentos"],dil:["Diligências","Serviços avulsos"],fech:["Fechamento do mês","Apuração e status"],loc:["Locais","Empreendimentos"],rel:["Relatórios","Geração e impressão"]};
+const TITLES={vis:["Visão Geral","Panorama do mês"],reg:["Registros","Entregas e retiradas"],pf:["Idas a Praia do Forte","Visitas ao cartório"],dil:["Diligências","Serviços avulsos"],fech:["Fechamento do mês","Apuração e status"],loc:["Locais","Empreendimentos"],rel:["Relatórios","Geração e impressão"]};
 
 function renderApp(){
   const c = calcMes(curMonth), d = DB[curMonth] || emptyMonth();
@@ -775,6 +854,7 @@ function sectionHTML(s,c,d){
     return `<div class="toolbar"><div class="filters">${flt('todos','Todos')}${flt('pacote','Pacote')}${flt('avulso','Avulso')}${flt('Entrega','Entrega')}${flt('Retirada','Retirada')}</div></div>${regTable(d,c,true,true)}`;
   }
   if(s==='pf'){
+    if(c.novo) return pfNovoHTML(c,d,false,'');
     let dots=''; for(let i=0;i<c.idasExig;i++){dots+=`<i class="${i<c.idasPF?'f':'x'}"></i>`;}
     const list = d.idasPF.map(p=>`<div class="r"><span class="dot" style="background:var(--pac)"></span><div class="g"><b>Comparecimento à PF</b><span>${esc(p.data)}</span></div></div>`).join('')||'<div class="nodata">Nenhuma ida registrada</div>';
     const aviso = (c.nao_idas>0&&!c.emAndamento)?`<div style="margin-top:12px;font-size:12px;color:var(--red)">⚠ ${c.nao_idas} não-ida(s) → abateu ${c.er_abatidas} E/R + ${c.graf_abatidas} gráf. = ${R(c.desconto)}</div>`:c.emAndamento?'<div style="margin-top:12px;font-size:12px;color:var(--warn)">⏳ Mês em andamento — abatimento não aplicado</div>':'<div style="margin-top:12px;font-size:12px;color:var(--pac)">✓ Idas completas — sem abatimento</div>';
@@ -787,14 +867,14 @@ function sectionHTML(s,c,d){
   if(s==='fech'){
     const statusLine = isFechado(curMonth) ? '<span class="chip" style="background:var(--areia-bg);color:var(--muted)">🔒 Mês fechado</span>' : (c.emAndamento?'<span class="chip and">⏳ Em andamento</span>':'<span class="chip ok">✓ Aberto</span>');
     return `<div class="card calc" style="max-width:580px">
-      <div class="cr"><div><b>E/R no pacote</b><small>${Math.min(c.regs.length,PACOTE)}/4 gratuitas</small></div><span class="vv c-green">R$ 0</span></div>
+      ${c.novo ? detNovoRows(c, crRow) : `<div class="cr"><div><b>E/R no pacote</b><small>${Math.min(c.regs.length,PACOTE)}/4 gratuitas</small></div><span class="vv c-green">R$ 0</span></div>
       <div class="cr"><div><b>E/R avulsas</b><small>${c.er_av} × ${R(VAL_ER)}</small></div><span class="vv c-blue">${R(c.er_av*VAL_ER)}</span></div>
       <div class="cr"><div><b>Gráficas</b><small>${c.graf_t} × ${R(VAL_GRAF)}</small></div><span class="vv c-purple">${R(c.graf_t*VAL_GRAF)}</span></div>
       <div class="cr"><div><b>Bruto</b></div><span class="vv">${R(c.bruto)}</span></div>
       ${c.emAndamento?`<div class="cr"><div><b style="color:var(--warn)">⏳ Em andamento</b><small>abatimento pendente</small></div><span class="vv">—</span></div>`
         : c.desconto>0?`<div class="cr"><div><b>Abatimento não-idas</b><small>${c.nao_idas} não-ida(s) → ${c.er_abatidas} E/R + ${c.graf_abatidas} gráf.</small></div><span class="vv c-red">− ${R(c.desconto)}</span></div>`
         : `<div class="cr"><div><b>Abatimento não-idas PF</b></div><span class="vv c-green">R$ 0</span></div>`}
-      <div class="cr"><div><b>Subtotal E/R</b></div><span class="vv c-blue">${R(c.subtotalER)}</span></div>
+      <div class="cr"><div><b>Subtotal E/R</b></div><span class="vv c-blue">${R(c.subtotalER)}</span></div>`}
       <div class="cr"><div><b>Diligências</b></div><span class="vv c-gold">${R(c.dilig)}</span></div>
       <div class="cr tot"><span>Total a Receber</span><span class="vv">${R(c.total)}</span></div></div>
       <div class="toolbar" style="margin-top:14px">${statusLine}<button class="btn ghost" onclick="openReport()">📊 Relatório / Imprimir</button></div>`;
@@ -835,13 +915,13 @@ function dashHTML(c,d){
   const cols=MONTHS.map((m,i)=>{const cc=calcMes(m);const ent=cc.regs.filter(r=>r.tipo!=='Retirada').length;const ret=cc.regs.length-ent;
     const inner=`<div class="stack" style="height:${Math.max(4,Math.round(cc.regs.length/maxReg*100))}%"><div class="seg-e" style="flex:${ent||0.001}"></div><div class="seg-r" style="flex:${ret||0.001}"></div></div><span class="ml">${m.slice(0,3)}</span>`;
     return mob?`<div class="col ${m===curMonth?'cur':''}" style="--i:${i}">${inner}</div>`:`<button class="col ${m===curMonth?'cur':''}" style="--i:${i}" onclick="pickMonth('${m}')" title="Ver ${m}">${inner}</button>`;}).join('');
-  const idas=d.idasPF.map(p=>`<div class="r"><span class="dot" style="background:#274b73"></span><div class="g"><b>Ida à PF</b></div><span class="v" style="font-size:11px;color:var(--muted)">${esc(p.data)}</span></div>`).join('')||'<div class="nodata">—</div>';
+  const idas=d.idasPF.map(p=>`<div class="r"><span class="dot" style="background:#274b73"></span><div class="g"><b>${c.novo?'Visita':'Ida à PF'}</b></div><span class="v" style="font-size:11px;color:var(--muted)">${esc(p.data)}${c.novo&&p.chegada?' · '+esc(p.chegada)+'–'+(p.saida?esc(p.saida):'agora'):''}</span></div>`).join('')||'<div class="nodata">—</div>';
   const dil=d.diligencias.map(x=>`<div class="r"><span class="dot" style="background:var(--warn)"></span><div class="g"><b style="font-size:12px">${esc(x.desc)}</b><span>${esc(x.data)}</span></div><span class="v">${R(x.valor||130)}</span></div>`).join('')||'<div class="nodata">Nenhuma</div>';
   const ent=c.regs.filter(r=>r.tipo!=='Retirada').length, ret=c.regs.length-ent;
   return `<div class="kpis">
     <button class="kpi" onclick="go('reg')"><div class="ic be">📦</div><div class="k-lb">Entregas</div><div class="k-v" data-count="${ent}">${ent}</div><div class="k-sub">no mês</div></button>
     <button class="kpi" onclick="go('reg')"><div class="ic br">📤</div><div class="k-lb">Retiradas</div><div class="k-v" data-count="${ret}">${ret}</div><div class="k-sub">no mês</div></button>
-    <button class="kpi" onclick="go('pf')"><div class="ring" style="--p:${pf}"><b>${c.idasPF}/${c.idasExig}</b></div><div class="ic be">🏛</div><div class="k-lb">Idas PF</div><div class="k-v" data-count="${c.idasPF}">${c.idasPF}</div><div class="k-sub">de ${c.idasExig}</div></button>
+    <button class="kpi" onclick="go('pf')"><div class="ring" style="--p:${pf}"><b>${c.idasPF}/${c.idasExig}</b></div><div class="ic be">🏛</div><div class="k-lb">${c.novo?'Visitas':'Idas PF'}</div><div class="k-v" data-count="${c.idasPF}">${c.idasPF}</div><div class="k-sub">de ${c.idasExig}</div></button>
     <button class="kpi" onclick="go('dil')"><div class="ic" style="background:var(--warn-bg);color:var(--warn)">💼</div><div class="k-lb">Diligências</div><div class="k-v" data-count="${d.diligencias.length}">${d.diligencias.length}</div><div class="k-sub">${R(c.dilig)}</div></button>
     <button class="kpi hero" onclick="go('fech')"><div class="ic">💰</div><div class="k-lb">A receber</div><div class="k-v" data-count="${c.total}" data-money="1" style="font-size:19px">${R(c.total)}</div><div class="k-sub">${isFechado(curMonth)?'Fechado':(c.emAndamento?'Em andamento':'Aberto')}</div></button>
   </div>
@@ -849,7 +929,7 @@ function dashHTML(c,d){
     <div class="card"><div class="ph"><h3>Movimento por mês</h3></div><div class="chart">${cols}</div><div class="legend"><span><i style="background:#274b73"></i>Entregas</span><span><i style="background:var(--areia)"></i>Retiradas</span>${mob?'<span>use ‹ › para trocar o mês</span>':''}</div></div>
     <div class="card"><div class="ph"><h3>Registros de ${curMonth}</h3><button class="lnk" onclick="go('reg')">abrir ›</button></div><div style="overflow:auto">${regTable(d,c,false)}</div></div>
   </div><div style="display:flex;flex-direction:column;gap:12px">
-    <div class="card"><div class="ph"><h3>Idas à PF</h3><button class="lnk" onclick="go('pf')">abrir ›</button></div><div class="mini2">${idas}</div></div>
+    <div class="card"><div class="ph"><h3>${c.novo?'Visitas ao cartório':'Idas à PF'}</h3><button class="lnk" onclick="go('pf')">abrir ›</button></div><div class="mini2">${idas}</div></div>
     <div class="card"><div class="ph"><h3>Diligências</h3><button class="lnk" onclick="go('dil')">abrir ›</button></div><div class="mini2">${dil}</div></div>
   </div></div>`;
 }

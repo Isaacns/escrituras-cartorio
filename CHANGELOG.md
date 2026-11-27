@@ -2,6 +2,15 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.4.0 — 2026-11-27 · Novo acordo com o cartório (a partir de Novembro/2026) + controle de horas da visita
+- `calcMes` desvia para `calcMesNovo` quando `acordoNovo(mes)` (índice ≥ 10 = Novembro). Outubro para trás: regra antiga intocada.
+- Regra nova: pacote fixo R$ 750 (2 visitas × R$ 300 + 2 E/R × R$ 60 + 2 impressões × R$ 15); visita extra R$ 300; E/R extra R$ 60; impressão extra R$ 15; diligência R$ 130; sem abatimento por visita faltante.
+- Hora além de 6h por visita: R$ 70/h em blocos de 30 min (bloco iniciado conta = R$ 35). Visita abaixo de 6h: só registro ("Xh abaixo de 6h").
+- Admin: "📍 Cheguei no cartório" / "Encerrar visita" (grava `chegada`/`saida` HH:MM em `idasPF`), contador ao vivo, lançamento manual com chegada/saída no modal. Portal: horários e tempo de cada visita, só leitura.
+- Relatórios mensal e por período, Fechamento, Visão Geral e aba Idas mostram a composição nova. Cache `esc26-v2.4.0`.
+- Proteções (verificador cego R1): "Encerrar" mede pela data real (grava `saidaData` quando encerra em outro dia) e pede confirmação acima de 12h; lançamento manual pede confirmação quando a saída é antes da chegada, recusa acima de 16h, exige saída em data passada e recusa segunda visita aberta; "Fechar mês" recusa com visita em andamento; campos de horário seguem o mês escolhido no modal.
+- Limitação conhecida: a base não guarda ano ("Escrituras 2026"); `acordoNovo` usa o índice do mês. A virada para 2027 precisa ser tratada antes de 01/01/2027.
+
 ## v2.3.2 — 2026-10-29 · Abre no mês atual
 - `boot()` (painel e portal): `curMonth = MONTHS[new Date().getMonth()]` no lugar do `'Julho'` fixo. Abre no mês corrente mesmo sem registros. Cache `esc26-v2.3.2`.
 
