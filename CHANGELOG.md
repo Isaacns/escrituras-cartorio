@@ -2,6 +2,10 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.4.1 — 2026-11-27 · Ida à gráfica avulsa
+- Tipo de registro `Ida à gráfica` (`SO_GRAF`), só nos meses do acordo novo: R$ 15 cada, fora do pacote; não conta como E/R (`c.regs` passa a ser só entregas/retiradas) nem consome as 2 impressões do pacote. Gráfica travada em Sim no formulário. Status `servico` nas tabelas e no relatório; linha "Idas à gráfica avulsas" no cálculo.
+- Observação padrão de registro novo segue o acordo do mês (antes dizia "n/4" também em Novembro). Cache `esc26-v2.4.1`.
+
 ## v2.4.0 — 2026-11-27 · Novo acordo com o cartório (a partir de Novembro/2026) + controle de horas da visita
 - `calcMes` desvia para `calcMesNovo` quando `acordoNovo(mes)` (índice ≥ 10 = Novembro). Outubro para trás: regra antiga intocada.
 - Regra nova: pacote fixo R$ 750 (2 visitas × R$ 300 + 2 E/R × R$ 60 + 2 impressões × R$ 15); visita extra R$ 300; E/R extra R$ 60; impressão extra R$ 15; diligência R$ 130; sem abatimento por visita faltante.

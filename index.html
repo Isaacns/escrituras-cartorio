@@ -465,7 +465,7 @@ body.has-upd .view{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
     <div class="mhd"><h2 id="f-title">Novo registro</h2><button class="mcl" onclick="closeOv('ov-form')">&times;</button></div>
     <div class="mbd">
       <div class="frow"><div class="fg"><label>Mês</label><select id="f-mes"></select></div><div class="fg"><label>Data</label><input type="date" id="f-data"></div></div>
-      <div class="frow"><div class="fg"><label>Tipo</label><select id="f-tipo"><option>Entrega</option><option>Retirada</option><option>Entrega/Retirada</option></select></div><div class="fg"><label>Gráfica</label><select id="f-graf"><option>Não</option><option>Sim</option></select></div></div>
+      <div class="frow"><div class="fg"><label>Tipo</label><select id="f-tipo" onchange="tipoMudou()"><option>Entrega</option><option>Retirada</option><option>Entrega/Retirada</option><option>Ida à gráfica</option></select></div><div class="fg"><label>Gráfica</label><select id="f-graf"><option>Não</option><option>Sim</option></select></div></div>
       <div class="fg"><label>Escrevente</label><input type="text" id="f-esc" placeholder="opcional"></div>
       <div class="fg"><label>Local</label><input type="text" id="f-local" placeholder="empreendimento / local"></div>
       <div class="fg"><label>Observação</label><input type="text" id="f-obs" placeholder="opcional"></div>
@@ -556,6 +556,7 @@ const PACOTE = 4, VAL_ER = 60, VAL_GRAF = 15;
 // Pacote mensal R$ 750 = 2 visitas (2 × R$ 300) + 2 E/R (2 × R$ 60) + 2 impressões (2 × R$ 15).
 // Além do pacote: visita R$ 300 · E/R R$ 60 · impressão R$ 15 · diligência R$ 130 · hora além de 6h por visita R$ 70, em blocos de 30 min (R$ 35).
 const NOVO_DESDE = 10, N_VISITAS = 2, N_ER = 2, N_GRAF = 2;
+const SO_GRAF = 'Ida à gráfica'; // serviço avulso: conta só como impressão (R$ 15), não como entrega/retirada
 const VAL_PACOTE = 750, VAL_VISITA = 300, VAL_BLOCO = 35, MIN_VISITA = 360;
 function acordoNovo(mes) { return MONTHS.indexOf(mes) >= NOVO_DESDE; }
 function hm2min(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
@@ -569,7 +570,7 @@ function minVisita(p) {
 function fmtMin(m) { return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); }
 function calcMesNovo(mes) {
   const d = DB[mes] || emptyMonth();
-  const regs = d.registros;
+  const todos = d.registros, regs = todos.filter(r => r.tipo !== SO_GRAF); // regs = só entregas/retiradas
   const idasPF = d.idasPF.length;
   const visitas = d.idasPF.map(p => {
     const min = minVisita(p), exc = min == null ? 0 : Math.max(0, min - MIN_VISITA), blocos = Math.ceil(exc / 30);
@@ -580,15 +581,16 @@ function calcMesNovo(mes) {
   const er_av = Math.max(0, regs.length - N_ER);
   const graf_t = regs.filter(r => r.grafica === 'Sim').length, graf_av = Math.max(0, graf_t - N_GRAF);
   const dilig = d.diligencias.reduce((s, x) => s + (x.valor || 0), 0);
-  const subtotalER = er_av * VAL_ER + graf_av * VAL_GRAF;
+  const servicos = todos.length - regs.length; // idas à gráfica avulsas: R$ 15 cada, fora do pacote
+  const subtotalER = er_av * VAL_ER + graf_av * VAL_GRAF + servicos * VAL_GRAF;
   const total = VAL_PACOTE + vis_extra * VAL_VISITA + subtotalER + horas + dilig;
-  const statuses = regs.map((r, i) => i < N_ER ? 'pacote' : 'cobrado');
-  let g = 0;
-  const grafStatuses = regs.map(r => r.grafica !== 'Sim' ? 'no-graf' : (g++ < N_GRAF ? 'graf-pac' : 'graf-cob'));
+  let k = 0, g = 0;
+  const statuses = todos.map(r => r.tipo === SO_GRAF ? 'servico' : (k++ < N_ER ? 'pacote' : 'cobrado'));
+  const grafStatuses = todos.map(r => r.tipo === SO_GRAF ? 'graf-cob' : r.grafica !== 'Sim' ? 'no-graf' : (g++ < N_GRAF ? 'graf-pac' : 'graf-cob'));
   return { novo: true, regs, er_av, graf_t, graf_av, nao_idas: 0, idasPF, idasExig: N_VISITAS, emAndamento: false,
            bruto: subtotalER, desconto: 0, dilig, total, er_abatidas: 0, graf_abatidas: 0,
            er_cobradas: er_av, graf_cobradas: graf_av, subtotalER, statuses, grafStatuses,
-           pacote: VAL_PACOTE, vis_extra, visitas, blocos, horas };
+           pacote: VAL_PACOTE, servicos, vis_extra, visitas, blocos, horas };
 }
 const crRow = (l, s, v, cls) => `<div class="cr"><div><b>${l}</b><small>${s}</small></div><span class="vv ${cls}">${v}</span></div>`;
 const repRow = (l, s, v) => `<div class="calc-detail-row"><span>${l}: ${s}</span><span>${v}</span></div>`;
@@ -597,6 +599,7 @@ function detNovoRows(c, row) {
     + row('Visitas extras', `${c.vis_extra} × ${R(VAL_VISITA)}`, R(c.vis_extra * VAL_VISITA), 'c-blue')
     + row('E/R avulsas', `${c.er_av} × ${R(VAL_ER)} · ${Math.min(c.regs.length, N_ER)} no pacote`, R(c.er_av * VAL_ER), 'c-blue')
     + row('Impressões avulsas', `${c.graf_av} × ${R(VAL_GRAF)} · ${Math.min(c.graf_t, N_GRAF)} no pacote`, R(c.graf_av * VAL_GRAF), 'c-purple')
+    + (c.servicos ? row('Idas à gráfica avulsas', `${c.servicos} × ${R(VAL_GRAF)}`, R(c.servicos * VAL_GRAF), 'c-purple') : '')
     + row('Horas além de 6h', `${c.blocos} bloco(s) de 30 min × ${R(VAL_BLOCO)}`, R(c.horas), 'c-blue');
 }
 function visitaTempo(v) {
@@ -625,10 +628,12 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.4.0'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.4.1'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista';
 // Novidades (§19) — espelha o CHANGELOG.md, da mais recente para a mais antiga (todas as versões)
 const NOVIDADES = [
+  { v:'2.4.1', d:'27/11/2026', t:'Ida à gráfica avulsa', i:[
+    'Novo tipo de registro "Ida à gráfica": serviço avulso de R$ 15, que não conta como entrega/retirada nem usa as impressões do pacote.' ] },
   { v:'2.4.0', d:'27/11/2026', t:'Novo acordo com o cartório + controle de horas da visita', i:[
     'A partir de Novembro: pacote mensal de R$ 750 (2 visitas, 2 entregas/retiradas e 2 impressões). Além do pacote: visita R$ 300, entrega/retirada R$ 60, impressão R$ 15, diligência R$ 130.',
     'Botões "📍 Cheguei no cartório" e "Encerrar visita": o sistema conta as horas de cada visita. Até 6h está no pacote; além disso R$ 70/h, em blocos de 30 min.',
@@ -1193,6 +1198,7 @@ function openForm(id) {
       document.getElementById('f-local').value = r.local || '';
       document.getElementById('f-graf').value = r.grafica || 'Não';
       document.getElementById('f-obs').value = r.obs || '';
+      tipoMudou(true);
       if (t) t.textContent = 'Editar registro';
       document.getElementById('ov-form').classList.add('open');
       return;
@@ -1204,7 +1210,16 @@ function openForm(id) {
   ['f-data','f-esc','f-local','f-obs'].forEach(fid=>document.getElementById(fid).value='');
   document.getElementById('f-tipo').value = 'Entrega';
   document.getElementById('f-graf').value = 'Não';
+  tipoMudou(true);
   document.getElementById('ov-form').classList.add('open');
+}
+// Ida à gráfica é sempre impressão: trava o campo Gráfica em Sim e devolve o valor anterior ao trocar de volta.
+function tipoMudou(abrindo) {
+  const so = document.getElementById('f-tipo').value === SO_GRAF, g = document.getElementById('f-graf');
+  if (abrindo === true) { g.disabled = false; delete g.dataset.prev; if (so) g.dataset.prev = 'Não'; }
+  if (so && !g.disabled) { g.dataset.prev = g.value; g.value = 'Sim'; }
+  else if (!so && g.disabled) { g.value = g.dataset.prev || 'Não'; }
+  g.disabled = so;
 }
 async function saveReg() {
   const mes = document.getElementById('f-mes').value;
@@ -1213,16 +1228,18 @@ async function saveReg() {
   if (!iso || !local) { toast('Preencha Data e Local', true); return; }
   const _wm = editRegId ? curMonth : mes; // Estágio 3: mês fechado não grava
   if (isFechado(_wm)) { avisoFechado(); closeOv('ov-form'); return; }
+  const tipo = document.getElementById('f-tipo').value, grafica = tipo === SO_GRAF ? 'Sim' : document.getElementById('f-graf').value;
+  if (tipo === SO_GRAF && !acordoNovo(_wm)) { toast('Ida à gráfica avulsa vale a partir de Novembro', true); return; }
   // Estágio 2: edição in-place — atualiza pelo id, preservando a posição no array
   // (pacote/status dependem do índice; por isso NÃO removemos+push).
   if (editRegId) {
     const r = (DB[curMonth]||emptyMonth()).registros.find(x => x.id === editRegId);
     if (r) {
       r.data = fmtD(iso);
-      r.tipo = document.getElementById('f-tipo').value;
+      r.tipo = tipo;
       r.escrevente = document.getElementById('f-esc').value.trim();
       r.local = local;
-      r.grafica = document.getElementById('f-graf').value;
+      r.grafica = grafica;
       r.obs = document.getElementById('f-obs').value.trim() || r.obs || '';
     }
     editRegId = null; closeOv('ov-form');
@@ -1231,17 +1248,21 @@ async function saveReg() {
   }
   if (!DB[mes]) DB[mes] = emptyMonth();
   const n = DB[mes].registros.length + 1;
-  const isPacote = n <= PACOTE;
-  DB[mes].registros.push({
-    id: uid(), data: fmtD(iso),
-    tipo: document.getElementById('f-tipo').value,
-    escrevente: document.getElementById('f-esc').value.trim(),
-    local, grafica: document.getElementById('f-graf').value,
-    obs: document.getElementById('f-obs').value.trim() || (isPacote ? `Inclusa no pacote (${n}/4)` : 'Fora do pacote')
-  });
+  const novo = { id: uid(), data: fmtD(iso), tipo, escrevente: document.getElementById('f-esc').value.trim(), local, grafica, obs: document.getElementById('f-obs').value.trim() };
+  DB[mes].registros.push(novo);
+  let aviso;
+  if (acordoNovo(mes)) {
+    const st = calcMes(mes).statuses[n - 1];
+    aviso = st === 'servico' ? 'Ida à gráfica: ' + R(VAL_GRAF) : st === 'pacote' ? 'No pacote' : 'Avulso: ' + R(VAL_ER);
+    if (!novo.obs) novo.obs = st === 'servico' ? 'Ida à gráfica' : st === 'pacote' ? 'Inclusa no pacote' : 'Fora do pacote';
+  } else {
+    const isPacote = n <= PACOTE;
+    aviso = isPacote ? 'No pacote (gratuito)' : 'Avulso: ' + R(VAL_ER);
+    if (!novo.obs) novo.obs = isPacote ? `Inclusa no pacote (${n}/4)` : 'Fora do pacote';
+  }
   curMonth = mes; closeOv('ov-form');
   await apiSave(); renderAll();
-  toast(`Registro #${n} — ${isPacote ? 'No pacote (gratuito)' : 'Avulso: ' + R(VAL_ER)}`);
+  toast(`Registro #${n} — ${aviso}`);
 }
 async function delReg(id) {
   if (isFechado(curMonth)) { avisoFechado(); return; }
@@ -1391,11 +1412,11 @@ function periodMonths() {
 // Agrega os meses do período somando os campos de calcMes (não reimplementa cálculo).
 function renderReportPeriodo(pm) {
   const months = pm.months;
-  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, er_av:0, graf_t:0, subtotalER:0, bruto:0, desconto:0, pacote:0, visExtra:0, horas:0 };
+  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, er_av:0, graf_t:0, subtotalER:0, bruto:0, desconto:0, pacote:0, visExtra:0, horas:0, servicos:0 };
   const rows = months.map(m => {
     const c = calcMes(m);
     agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig;
-    agg.er_av += c.er_av; agg.graf_t += c.graf_t; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0;
+    agg.er_av += c.er_av; agg.graf_t += c.graf_t; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0; agg.servicos += c.servicos||0;
     const mk = isFechado(m) ? ' 🔒' : (c.emAndamento ? ' ⏳' : '');
     return `<tr><td>${m}${mk}</td><td>${c.regs.length}</td><td>${c.idasPF}/${c.idasExig}</td><td>${R(c.subtotalER)}</td><td>${R(c.dilig)}</td><td style="font-weight:700">${R(c.total)}</td></tr>`;
   }).join('');
@@ -1415,7 +1436,7 @@ function renderReportPeriodo(pm) {
       </tbody></table>
     </div>
     ${isAdmin ? `<div class="rep-sec"><h3>Composição do período</h3><div class="calc-detail">
-      ${agg.pacote?`<div class="calc-detail-row"><span>Pacotes mensais (acordo novo)</span><span>${R(agg.pacote)}</span></div><div class="calc-detail-row"><span>Visitas extras</span><span>${R(agg.visExtra)}</span></div><div class="calc-detail-row"><span>Horas além de 6h</span><span>${R(agg.horas)}</span></div>`:''}<div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
+      ${agg.pacote?`<div class="calc-detail-row"><span>Pacotes mensais (acordo novo)</span><span>${R(agg.pacote)}</span></div><div class="calc-detail-row"><span>Visitas extras</span><span>${R(agg.visExtra)}</span></div><div class="calc-detail-row"><span>Horas além de 6h</span><span>${R(agg.horas)}</span></div>${agg.servicos?`<div class="calc-detail-row"><span>Idas à gráfica avulsas (${agg.servicos})</span><span>${R(agg.servicos*VAL_GRAF)}</span></div>`:''}`:''}<div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
       <div class="calc-detail-row" style="color:var(--red)"><span>Abatimentos (não-idas)</span><span>− ${R(agg.desconto)}</span></div>
       <div class="calc-detail-row"><span>Subtotal E/R</span><span>${R(agg.subtotalER)}</span></div>
       <div class="calc-detail-row" style="color:var(--gold)"><span>Diligências</span><span>${R(agg.dilig)}</span></div>
@@ -1457,16 +1478,16 @@ function renderReportMes(mes) {
       </div>
     </div>` : ''}
     <div class="rep-sec">
-      <h3>Entregas & Retiradas (${c.regs.length})</h3>
+      <h3>Registros (${d.registros.length}) · E/R ${c.regs.length}${c.servicos?` · idas à gráfica ${c.servicos}`:''}</h3>
       <table class="rep-table">
         <thead><tr><th>#</th><th>Data</th><th>Tipo</th><th>Escrevente</th><th>Local</th><th>Gráfica</th><th>Status</th>${isAdmin?'<th>E/R</th><th>Gráf.</th>':''}</tr></thead>
         <tbody>${d.registros.map((r,i)=>{
           const st=c.statuses[i]; const gs=c.grafStatuses[i];
           const rc=st==='pacote'?'pacote-row':st==='desc'?'desc-row':'cobrado-row';
-          const sl=st==='pacote'?'🟢 Pacote':st==='desc'?'🔴 Descontado':'🟡 Cobrado';
-          const ev=st==='cobrado'?R(VAL_ER):st==='desc'?'—':'R$ 0';
-          const gv=r.grafica==='Sim'?(gs==='graf-desc'?'Abatida':gs==='graf-pac'?'Pacote':R(VAL_GRAF)):'—';
-          return`<tr class="${rc}"><td>${i+1}</td><td>${esc(r.data)}</td><td>${esc(r.tipo)}</td><td>${esc(r.escrevente||'—')}</td><td>${esc(r.local)}</td><td>${esc(r.grafica)}</td><td>${sl}</td>${isAdmin?`<td>${ev}</td><td>${gv}</td>`:''}</tr>`;
+          const sl=st==='servico'?'🖨 Ida à gráfica':st==='pacote'?'🟢 Pacote':st==='desc'?'🔴 Descontado':'🟡 Cobrado';
+          const ev=st==='cobrado'?R(VAL_ER):(st==='desc'||st==='servico')?'—':'R$ 0';
+          const gv=(r.grafica==='Sim'||r.tipo===SO_GRAF)?(gs==='graf-desc'?'Abatida':gs==='graf-pac'?'Pacote':R(VAL_GRAF)):'—';
+          return`<tr class="${rc}"><td>${i+1}</td><td>${esc(r.data)}</td><td>${esc(r.tipo)}</td><td>${esc(r.escrevente||'—')}</td><td>${esc(r.local)}</td><td>${r.tipo===SO_GRAF?'Sim':esc(r.grafica)}</td><td>${sl}</td>${isAdmin?`<td>${ev}</td><td>${gv}</td>`:''}</tr>`;
         }).join('')}</tbody>
       </table>
     </div>
@@ -1492,7 +1513,7 @@ function renderReportMes(mes) {
 // RENDER (casca nova — command center). Usa calcMes/esc/R verbatim.
 // ════════════════════════════════════════════════════════════════
 const NAV=[["vis","Visão Geral","&#128202;",false],["reg","Registros","&#128209;",true],["pf","Idas à PF","&#127963;",true],["dil","Diligências","&#128188;",true],["fech","Fechamento","&#9989;",false],["loc","Locais","&#128205;",false],["rel","Relatórios","&#128200;",false]];
-const TITLES={vis:["Visão Geral","Panorama do mês"],reg:["Registros","Entregas e retiradas"],pf:["Idas a Praia do Forte","Visitas ao cartório"],dil:["Diligências","Serviços avulsos"],fech:["Fechamento do mês","Apuração e status"],loc:["Locais","Empreendimentos"],rel:["Relatórios","Geração e impressão"]};
+const TITLES={vis:["Visão Geral","Panorama do mês"],reg:["Registros","Entregas, retiradas e serviços"],pf:["Idas a Praia do Forte","Visitas ao cartório"],dil:["Diligências","Serviços avulsos"],fech:["Fechamento do mês","Apuração e status"],loc:["Locais","Empreendimentos"],rel:["Relatórios","Geração e impressão"]};
 
 function renderAll(){ renderApp(); }  // alias — handlers verbatim chamam renderAll()
 function renderApp(){
@@ -1526,10 +1547,10 @@ function regTable(d,c,withValor,useFilter){
   }
   const rows=pairs.map(({r,st})=>{
     const cls=st==='pacote'?'pac':st==='desc'?'desc':'cob';
-    const erVal = st==='cobrado'?R(VAL_ER):st==='desc'?`<s>${R(VAL_ER)}</s>`:'—';
-    const tipoB = r.tipo==='Entrega'?'<span class="badge be">Entrega</span>':r.tipo==='Retirada'?'<span class="badge br">Retirada</span>':'<span class="badge ba">Ambos</span>';
-    const statB = st==='pacote'?'<span class="badge bs">Pacote</span>':st==='desc'?'<span class="badge" style="background:var(--danger-bg);color:var(--danger)">Descontado</span>':'<span class="badge" style="background:var(--warn-bg);color:var(--warn)">Cobrado</span>';
-    return `<tr class="${cls}"><td class="stripe" data-l="Data">${esc(r.data)}</td><td data-l="Tipo">${tipoB}</td><td data-l="Escrevente">${esc(r.escrevente||'—')}</td><td data-l="Local">${esc(r.local)}</td><td data-l="Gráfica">${r.grafica==='Sim'?'<span class="badge bs">Sim</span>':'<span class="badge bn">Não</span>'}</td><td data-l="Status">${statB}</td><td data-l="Obs." style="font-size:11px;color:var(--muted);max-width:220px">${esc(r.obs||'')}</td>${withValor?`<td data-l="Valor E/R" style="text-align:right;font-variant-numeric:tabular-nums">${erVal}</td>`:''}${ce?`<td data-l="Ações" style="text-align:right;white-space:nowrap"><button class="delx" title="Editar" data-id="${esc(r.id)}" onclick="openForm(this.dataset.id)">✏️</button><button class="delx" title="Excluir" data-id="${esc(r.id)}" onclick="delReg(this.dataset.id)">🗑</button></td>`:''}</tr>`;
+    const erVal = st==='cobrado'?R(VAL_ER):st==='desc'?`<s>${R(VAL_ER)}</s>`:'—'; // servico: sem valor de E/R
+    const tipoB = r.tipo===SO_GRAF?'<span class="badge bs">Ida à gráfica</span>':r.tipo==='Entrega'?'<span class="badge be">Entrega</span>':r.tipo==='Retirada'?'<span class="badge br">Retirada</span>':'<span class="badge ba">Ambos</span>';
+    const statB = st==='servico'?'<span class="badge bn">Serviço</span>':st==='pacote'?'<span class="badge bs">Pacote</span>':st==='desc'?'<span class="badge" style="background:var(--danger-bg);color:var(--danger)">Descontado</span>':'<span class="badge" style="background:var(--warn-bg);color:var(--warn)">Cobrado</span>';
+    return `<tr class="${cls}"><td class="stripe" data-l="Data">${esc(r.data)}</td><td data-l="Tipo">${tipoB}</td><td data-l="Escrevente">${esc(r.escrevente||'—')}</td><td data-l="Local">${esc(r.local)}</td><td data-l="Gráfica">${(r.grafica==='Sim'||r.tipo===SO_GRAF)?'<span class="badge bs">Sim</span>':'<span class="badge bn">Não</span>'}</td><td data-l="Status">${statB}</td><td data-l="Obs." style="font-size:11px;color:var(--muted);max-width:220px">${esc(r.obs||'')}</td>${withValor?`<td data-l="Valor E/R" style="text-align:right;font-variant-numeric:tabular-nums">${erVal}</td>`:''}${ce?`<td data-l="Ações" style="text-align:right;white-space:nowrap"><button class="delx" title="Editar" data-id="${esc(r.id)}" onclick="openForm(this.dataset.id)">✏️</button><button class="delx" title="Excluir" data-id="${esc(r.id)}" onclick="delReg(this.dataset.id)">🗑</button></td>`:''}</tr>`;
   }).join('') || `<tr><td colspan="10" class="nodata">Nenhum registro</td></tr>`;
   return `<div class="card v2reg-wrap" style="overflow:auto"><table class="tbl v2reg"><thead><tr><th>Data</th><th>Tipo</th><th>Escrevente</th><th>Local</th><th>Gráf.</th><th>Status</th><th>Obs.</th>${withValor?'<th style="text-align:right">Valor E/R</th>':''}${ce?'<th></th>':''}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
