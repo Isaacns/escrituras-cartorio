@@ -80,7 +80,7 @@ svg{display:block}
 .mnav{display:flex;align-items:center;gap:2px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:9px;padding:2px}
 .mnav button{min-width:40px;min-height:40px;border-radius:7px;font-size:15px;color:rgba(255,255,255,.85);display:grid;place-items:center}
 .mnav button:hover{background:rgba(255,255,255,.14);color:#fff}
-.mnav b{font-size:12.5px;font-weight:800;min-width:118px;text-align:center}
+.mnav b{font-size:12.5px;font-weight:800;min-width:76px;text-align:center}
 /* fila de abas rolável: centraliza com margin:auto nas pontas — NUNCA justify-content:center (corta o início no celular) */
 .ptabs{position:sticky;top:0;z-index:30;background:var(--card);border-bottom:1px solid var(--border);display:flex;gap:2px;padding:0 10px;overflow-x:auto;scrollbar-width:none}
 .ptabs::-webkit-scrollbar{display:none}
@@ -308,6 +308,7 @@ body.has-upd .pfoot{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))
   .kpis .kpi,.view .card,.mini2 .r,.chart .stack,.chart .col{animation:none!important;transform:none!important;opacity:1!important}
   .kpi .ring{animation:none!important;opacity:1!important;transform:none!important}
 }
+.mnav select{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;font:inherit;font-size:12.5px;font-weight:800;min-height:40px;padding:0 6px;cursor:pointer;border-radius:7px}.mnav select:focus-visible{outline:2px solid currentColor}.mnav select option{color:#16181c;background:#fff}
 </style>
 </head>
 <body>
@@ -317,11 +318,11 @@ body.has-upd .pfoot{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))
     <div class="ptop"><button class="tbtn sq" onclick="toggleTheme()" title="Tema claro/escuro" aria-label="Tema claro/escuro">&#9681;</button></div>
     <div class="plate"><i class="logoimg" role="img" aria-label="Cartório Praia do Forte"></i></div>
     <h1>Portal de Consulta</h1>
-    <div class="sub">Cartório Praia do Forte · Escrituras 2026</div>
+    <div class="sub">Cartório Praia do Forte · Escrituras</div>
     <div class="rochip">&#128065; Modo consulta — acompanhe as escrituras do cartório</div>
     <div class="acts">
       <button class="tbtn primary" id="btn-install" hidden onclick="instalarApp()">&#128242; Instalar app</button>
-      <div class="mnav"><button onclick="stepMonth(-1)" aria-label="Mês anterior">&#8249;</button><b id="moLabel">—</b><button onclick="stepMonth(1)" aria-label="Próximo mês">&#8250;</button></div>
+      <div class="mnav"><button onclick="stepMonth(-1)" aria-label="Mês anterior">&#8249;</button><b id="moLabel">—</b><select id="anoSel" onchange="setAno(this.value)" aria-label="Ano"></select><button onclick="stepMonth(1)" aria-label="Próximo mês">&#8250;</button></div>
     </div>
   </header>
   <nav class="ptabs" id="tabs" role="tablist" aria-label="Seções"></nav>
@@ -376,6 +377,33 @@ body.has-upd .pfoot{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))
 const API_URL = 'https://script.google.com/macros/s/AKfycbw_Qt5d5-RWpcSErChlyj99NUnQzLpkIc6Vb2fxawChpoyliH7y2NpU8u7IQ_MdnZUO/exec';
 const API_TOKEN = 'esc26_Iwixi5YcF50Oii1LpmYtdAEJmts4HDeXGZKu8kWryCA';
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+// Anos: 2026 usa as chaves de sempre ("Janeiro"…); de 2027 em diante a chave leva o ano ("Janeiro/2027").
+// Assim a base de 2026 fica intocada e cada ano novo começa vazio.
+const ANO_BASE = 2026;
+const chaveMes = (nome, ano) => Number(ano) === ANO_BASE ? nome : `${nome}/${ano}`;
+const nomeMes = k => String(k).split('/')[0];
+const anoDe = k => Number(String(k).split('/')[1]) || ANO_BASE;
+const mesesDoAno = ano => MONTHS.map(m => chaveMes(m, ano));
+const rotulo = k => `${nomeMes(k)} ${anoDe(k)}`;
+let curAno = ANO_BASE;
+function anosDisponiveis() {
+  let max = Math.max(ANO_BASE, new Date().getFullYear());
+  const teto = new Date().getFullYear() + 1; // chave estranha na base não vira milhares de anos
+  Object.keys(typeof DB === 'object' && DB ? DB : {}).forEach(k => { const a = anoDe(k); if (a <= teto) max = Math.max(max, a); });
+  const l = []; for (let a = ANO_BASE; a <= max; a++) l.push(a); return l;
+}
+function chaveHoje() { const d = new Date(); return chaveMes(MONTHS[d.getMonth()], Math.max(ANO_BASE, d.getFullYear())); }
+function desenharAnoSel() {
+  const s = document.getElementById('anoSel'); if (!s) return;
+  s.innerHTML = anosDisponiveis().map(a => `<option value="${a}">${a}</option>`).join('');
+  s.value = String(curAno);
+}
+function setAno(a) {
+  curAno = Number(a); curMonth = chaveMes(nomeMes(curMonth), curAno); curFilter = 'todos';
+  if (typeof populateSels === 'function') populateSels();
+  renderApp();
+}
 const LSKEY = 'cpf_esc26_v4';
 const PACOTE = 4, VAL_ER = 60, VAL_GRAF = 15;
 
@@ -385,7 +413,7 @@ const PACOTE = 4, VAL_ER = 60, VAL_GRAF = 15;
 const NOVO_DESDE = 10, N_VISITAS = 2, N_ER = 2, N_GRAF = 2;
 const SO_GRAF = 'Ida à gráfica'; // serviço avulso: conta só como impressão (R$ 15), não como entrega/retirada
 const VAL_PACOTE = 750, VAL_VISITA = 300, VAL_BLOCO = 35, MIN_VISITA = 360;
-function acordoNovo(mes) { return MONTHS.indexOf(mes) >= NOVO_DESDE; }
+function acordoNovo(mes) { return anoDe(mes) > ANO_BASE || MONTHS.indexOf(nomeMes(mes)) >= NOVO_DESDE; }
 function hm2min(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
 function dataMin(dmy, hm) { const [d, m, y] = String(dmy).split('/').map(Number), t = hm2min(hm); return (t == null || !y) ? null : Date.UTC(y, m - 1, d) / 60000 + t; }
 // Duração em minutos. Saída em outro dia (botão Encerrar) usa as datas; senão saída < chegada = virou a meia-noite.
@@ -455,10 +483,13 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.4.1'; // Portal + PWA + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.5.0'; // Portal + PWA + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista_portal';
 // Novidades (§19) — do CHANGELOG.md, da mais recente para a mais antiga, no que faz sentido para quem consulta
 const NOVIDADES = [
+  { v:'2.5.0', d:'27/11/2026', t:'Virada de ano', i:[
+    'Seletor de ano ao lado do mês: 2026 continua disponível para consulta e cada ano novo aparece sozinho.',
+    'Relatórios seguem o ano escolhido.' ] },
   { v:'2.4.1', d:'27/11/2026', t:'Ida à gráfica avulsa', i:[
     'Novo tipo de registro "Ida à gráfica": serviço avulso de R$ 15, que não conta como entrega/retirada nem usa as impressões do pacote.' ] },
   { v:'2.4.0', d:'27/11/2026', t:'Novo acordo com o cartório', i:[
@@ -703,20 +734,21 @@ function populateRepSel() {
   const p = document.getElementById('rep-period').value;
   const sel = document.getElementById('rep-mes');
   let opts;
-  if (p === 'mes') opts = MONTHS.map(m => [m, m]);
+  if (p === 'mes') opts = mesesDoAno(curAno).map(m => [m, nomeMes(m)]);
   else if (p === 'tri') opts = [['T1','1º trim. (Jan–Mar)'],['T2','2º trim. (Abr–Jun)'],['T3','3º trim. (Jul–Set)'],['T4','4º trim. (Out–Dez)']];
   else if (p === 'sem') opts = [['S1','1º sem. (Jan–Jun)'],['S2','2º sem. (Jul–Dez)']];
-  else opts = [['ano','Ano de 2026']];
+  else opts = [['ano','Ano de ' + curAno]];
   sel.innerHTML = opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('');
   sel.style.display = p === 'ano' ? 'none' : '';
 }
 function periodMonths() {
   const p = document.getElementById('rep-period').value;
   const sel = document.getElementById('rep-mes').value;
-  if (p === 'mes') return { label: sel + ' 2026', months: [sel] };
-  if (p === 'tri') { const map = { T1:[0,3], T2:[3,6], T3:[6,9], T4:[9,12] }; const [a,b] = map[sel] || [0,3]; const ms = MONTHS.slice(a,b); return { label: sel + ' 2026 (' + ms[0].slice(0,3) + '–' + ms[ms.length-1].slice(0,3) + ')', months: ms }; }
-  if (p === 'sem') { const ms = sel === 'S2' ? MONTHS.slice(6,12) : MONTHS.slice(0,6); return { label: sel + ' 2026 (' + ms[0].slice(0,3) + '–' + ms[ms.length-1].slice(0,3) + ')', months: ms }; }
-  return { label: 'Ano de 2026', months: MONTHS.slice() };
+  const doAno = mesesDoAno(curAno), faixa = ms => ' (' + nomeMes(ms[0]).slice(0,3) + '–' + nomeMes(ms[ms.length-1]).slice(0,3) + ')';
+  if (p === 'mes') return { label: rotulo(sel), months: [sel] };
+  if (p === 'tri') { const map = { T1:[0,3], T2:[3,6], T3:[6,9], T4:[9,12] }; const [a,b] = map[sel] || [0,3]; const ms = doAno.slice(a,b); return { label: sel + ' ' + curAno + faixa(ms), months: ms }; }
+  if (p === 'sem') { const ms = sel === 'S2' ? doAno.slice(6,12) : doAno.slice(0,6); return { label: sel + ' ' + curAno + faixa(ms), months: ms }; }
+  return { label: 'Ano de ' + curAno, months: doAno };
 }
 function renderReport() {
   const p = document.getElementById('rep-period').value;
@@ -729,7 +761,7 @@ function renderReportMes(mes) {
   const d = DB[mes] || emptyMonth(); const c = calcMes(mes);
   document.getElementById('rep-body').innerHTML = `
     <div class="rep-sec">
-      <h3>Resumo — ${mes} 2026${c.emAndamento ? ' · em andamento' : ''}</h3>
+      <h3>Resumo — ${rotulo(mes)}${c.emAndamento ? ' · em andamento' : ''}</h3>
       <div class="rep-grid">
         <div class="rep-kpi"><div class="rep-kpi-val" style="color:var(--pac)">${R(c.total)}</div><div class="rep-kpi-label">Total a Receber</div></div>
         <div class="rep-kpi"><div class="rep-kpi-val">${c.regs.length}</div><div class="rep-kpi-label">Total E/R realizadas</div></div>
@@ -786,7 +818,7 @@ function renderReportPeriodo(pm) {
     const c = calcMes(m);
     agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0; agg.servicos += c.servicos||0;
     const mk = isFechado(m) ? ' 🔒' : (c.emAndamento ? ' ⏳' : '');
-    return `<tr><td>${m}${mk}</td><td>${c.regs.length}</td><td>${c.idasPF}/${c.idasExig}</td><td>${R(c.subtotalER)}</td><td>${R(c.dilig)}</td><td style="font-weight:700">${R(c.total)}</td></tr>`;
+    return `<tr><td>${nomeMes(m)}${mk}</td><td>${c.regs.length}</td><td>${c.idasPF}/${c.idasExig}</td><td>${R(c.subtotalER)}</td><td>${R(c.dilig)}</td><td style="font-weight:700">${R(c.total)}</td></tr>`;
   }).join('');
   document.getElementById('rep-body').innerHTML = `
     <div class="rep-sec"><h3>Resumo do período — ${pm.label}</h3>
@@ -820,7 +852,7 @@ const TITLES={vis:["Visão Geral","Panorama do mês"],reg:["Registros","Entregas
 
 function renderApp(){
   const c = calcMes(curMonth), d = DB[curMonth] || emptyMonth();
-  document.getElementById('moLabel').textContent = curMonth+' 2026';
+  document.getElementById('moLabel').textContent = nomeMes(curMonth); desenharAnoSel();
   // abas no topo (Portal): só leitura — sem contadores
   document.getElementById('tabs').innerHTML = NAV.map(n=>{
     const on=curSection===n[0];
@@ -828,7 +860,7 @@ function renderApp(){
   }).join('');
   const t=TITLES[curSection];
   document.getElementById('tTitle').textContent=t[0];
-  document.getElementById('tSub').textContent=`${t[1]} · ${curMonth} 2026`;
+  document.getElementById('tSub').textContent=`${t[1]} · ${rotulo(curMonth)}`;
   document.getElementById('tStatus').innerHTML = isFechado(curMonth) ? '<span class="chip" style="background:var(--areia-bg);color:var(--muted)">🔒 Fechado</span>' : (c.emAndamento ? '<span class="chip and">⏳ Em andamento</span>' : '<span class="chip ok">✓ Aberto</span>');
   document.getElementById('view').innerHTML = sectionHTML(curSection,c,d);
   applySearch(document.getElementById('searchInp').value);
@@ -889,7 +921,7 @@ function sectionHTML(s,c,d){
     const srt=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
     const mx=srt[0]?.[1]||1;
     const bars=srt.map(([l,n])=>`<div style="display:flex;align-items:center;gap:10px;padding:9px 16px"><span style="flex:1;font-size:12.5px">${esc(l)}</span><div style="width:110px;height:9px;border-radius:6px;background:var(--areia-bg);overflow:hidden"><div style="height:100%;width:${(n/mx*100).toFixed(0)}%;background:var(--verde-cl)"></div></div><span style="font-weight:800;width:24px;text-align:right">${n}</span></div>`).join('')||'<div class="nodata">Nada registrado neste mês</div>';
-    return `<div class="card"><div class="ph"><h3>Locais movimentados — ${curMonth}</h3></div>${bars}</div>`;
+    return `<div class="card"><div class="ph"><h3>Locais movimentados — ${rotulo(curMonth)}</h3></div>${bars}</div>`;
   }
   if(s==='rel'){
     return `<div class="card" style="padding:18px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn" onclick="openReport()">📊 Abrir relatórios</button><span style="font-size:12px;color:var(--muted)">Mensal · Trimestral · Semestral · Anual — imprimível</span></div></div>`;
@@ -914,11 +946,11 @@ function animateKPIs(){
 }
 function dashHTML(c,d){
   let pf=Math.round(c.idasPF/c.idasExig*100); if(!isFinite(pf))pf=0; if(pf>100)pf=100;
-  let maxReg=1; MONTHS.forEach(m=>{const cc=calcMes(m); if(cc.regs.length>maxReg)maxReg=cc.regs.length;});
+  let maxReg=1; mesesDoAno(curAno).forEach(m=>{const cc=calcMes(m); if(cc.regs.length>maxReg)maxReg=cc.regs.length;});
   // no celular as colunas ficam estreitas demais para toque: viram só leitura (mês troca por ‹ ›)
   const mob=isMobile();
-  const cols=MONTHS.map((m,i)=>{const cc=calcMes(m);const ent=cc.regs.filter(r=>r.tipo!=='Retirada').length;const ret=cc.regs.length-ent;
-    const inner=`<div class="stack" style="height:${Math.max(4,Math.round(cc.regs.length/maxReg*100))}%"><div class="seg-e" style="flex:${ent||0.001}"></div><div class="seg-r" style="flex:${ret||0.001}"></div></div><span class="ml">${m.slice(0,3)}</span>`;
+  const cols=mesesDoAno(curAno).map((m,i)=>{const cc=calcMes(m);const ent=cc.regs.filter(r=>r.tipo!=='Retirada').length;const ret=cc.regs.length-ent;
+    const inner=`<div class="stack" style="height:${Math.max(4,Math.round(cc.regs.length/maxReg*100))}%"><div class="seg-e" style="flex:${ent||0.001}"></div><div class="seg-r" style="flex:${ret||0.001}"></div></div><span class="ml">${nomeMes(m).slice(0,3)}</span>`;
     return mob?`<div class="col ${m===curMonth?'cur':''}" style="--i:${i}">${inner}</div>`:`<button class="col ${m===curMonth?'cur':''}" style="--i:${i}" onclick="pickMonth('${m}')" title="Ver ${m}">${inner}</button>`;}).join('');
   const idas=d.idasPF.map(p=>`<div class="r"><span class="dot" style="background:#274b73"></span><div class="g"><b>${c.novo?'Visita':'Ida à PF'}</b></div><span class="v" style="font-size:11px;color:var(--muted)">${esc(p.data)}${c.novo&&p.chegada?' · '+esc(p.chegada)+'–'+(p.saida?esc(p.saida):'agora'):''}</span></div>`).join('')||'<div class="nodata">—</div>';
   const dil=d.diligencias.map(x=>`<div class="r"><span class="dot" style="background:var(--warn)"></span><div class="g"><b style="font-size:12px">${esc(x.desc)}</b><span>${esc(x.data)}</span></div><span class="v">${R(x.valor||130)}</span></div>`).join('')||'<div class="nodata">Nenhuma</div>';
@@ -932,7 +964,7 @@ function dashHTML(c,d){
   </div>
   <div class="cgrid"><div style="display:flex;flex-direction:column;gap:12px">
     <div class="card"><div class="ph"><h3>Movimento por mês</h3></div><div class="chart">${cols}</div><div class="legend"><span><i style="background:#274b73"></i>Entregas</span><span><i style="background:var(--areia)"></i>Retiradas</span>${mob?'<span>use ‹ › para trocar o mês</span>':''}</div></div>
-    <div class="card"><div class="ph"><h3>Registros de ${curMonth}</h3><button class="lnk" onclick="go('reg')">abrir ›</button></div><div style="overflow:auto">${regTable(d,c,false)}</div></div>
+    <div class="card"><div class="ph"><h3>Registros de ${rotulo(curMonth)}</h3><button class="lnk" onclick="go('reg')">abrir ›</button></div><div style="overflow:auto">${regTable(d,c,false)}</div></div>
   </div><div style="display:flex;flex-direction:column;gap:12px">
     <div class="card"><div class="ph"><h3>${c.novo?'Visitas ao cartório':'Idas à PF'}</h3><button class="lnk" onclick="go('pf')">abrir ›</button></div><div class="mini2">${idas}</div></div>
     <div class="card"><div class="ph"><h3>Diligências</h3><button class="lnk" onclick="go('dil')">abrir ›</button></div><div class="mini2">${dil}</div></div>
@@ -945,7 +977,7 @@ function dashHTML(c,d){
 function go(s){ curSection=s; renderApp(); const t=document.getElementById('tabs'); window.scrollTo({top:Math.max(0,t.offsetTop)}); }
 function setFilter(f){ curFilter=f; renderApp(); }
 function pickMonth(m){ curMonth=m; renderApp(); }
-function stepMonth(dir){ let i=MONTHS.indexOf(curMonth)+dir; if(i<0)i=0; if(i>=MONTHS.length)i=MONTHS.length-1; curMonth=MONTHS[i]; renderApp(); }
+function stepMonth(dir){ const l=anosDisponiveis().flatMap(mesesDoAno); let i=l.indexOf(curMonth)+dir; if(i<0)i=0; if(i>=l.length)i=l.length-1; curMonth=l[i]; curAno=anoDe(curMonth); curFilter='todos'; renderApp(); }
 function applySearch(v){ v=(v||'').toLowerCase(); document.querySelectorAll('.v2reg tbody tr').forEach(tr=>{ tr.style.display = tr.textContent.toLowerCase().indexOf(v)>-1?'':'none'; }); }
 // Tema claro/escuro: respeita o sistema até o 1º clique; depois fica salvo neste aparelho (conveniência, sem rede)
 function toggleTheme(){ const r=document.documentElement; const dark=r.getAttribute('data-theme')==='dark'||(r.getAttribute('data-theme')!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches); r.setAttribute('data-theme',dark?'light':'dark'); try{ localStorage.setItem(TEMAKEY, r.getAttribute('data-theme')); }catch(e){} }
@@ -1020,7 +1052,7 @@ refreshInstallBtn();
 async function boot(){
   document.getElementById('loading').classList.add('open');
   await apiLoad();
-  curMonth = MONTHS[new Date().getMonth()]; // sempre abre no mês atual
+  curMonth = chaveHoje(); curAno = anoDe(curMonth); // sempre abre no mês atual, do ano atual
   document.getElementById('loading').classList.remove('open');
   renderApp();
   novidadesAuto();

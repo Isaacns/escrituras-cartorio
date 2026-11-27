@@ -2,6 +2,12 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.5.0 — 2026-11-27 · Virada de ano (decisão do Isaac na Mesa: "um ano por vez, com seletor de ano")
+- Chaves: 2026 segue "Janeiro"…"Dezembro" (base intocada, sem migração); de 2027 em diante "Janeiro/2027". Helpers `chaveMes`, `nomeMes`, `anoDe`, `mesesDoAno`, `rotulo`, `anosDisponiveis` (2026 até o maior entre o ano atual e os anos da base), `chaveHoje`.
+- `acordoNovo`: ano > 2026 ou mês ≥ Novembro. `calcMes` não mudou.
+- Seletor de ano (`#anoSel`) dentro da navegação de mês; ‹ › atravessam o ano; abre no mês atual do ano atual. Relatórios por período, gráfico do ano, formulários e Visita (Cheguei/visita aberta) seguem a chave com ano. Marca "Escrituras 2026" → "Escrituras".
+- Backend sem mudança: `validarShape_` aceita qualquer chave de mês. Cache `esc26-v2.5.0`.
+
 ## v2.4.1 — 2026-11-27 · Ida à gráfica avulsa
 - Tipo de registro `Ida à gráfica` (`SO_GRAF`), só nos meses do acordo novo: R$ 15 cada, fora do pacote; não conta como E/R (`c.regs` passa a ser só entregas/retiradas) nem consome as 2 impressões do pacote. Gráfica travada em Sim no formulário. Status `servico` nas tabelas e no relatório; linha "Idas à gráfica avulsas" no cálculo.
 - Observação padrão de registro novo segue o acordo do mês (antes dizia "n/4" também em Novembro). Cache `esc26-v2.4.1`.
