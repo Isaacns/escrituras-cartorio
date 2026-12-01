@@ -2,6 +2,12 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.6.0 — 2026-12-01 · Meta de 4h + excedente como cortesia (decisão do Isaac)
+- Tempo segue contado só no cartório (chegada → saída); deslocamento = R$ 300 da visita.
+- `META_VISITA = 240`: relógio e listas mostram a meta do plano (4h). Limite do contrato segue 6h (`MIN_VISITA`).
+- Acima de 6h: por padrão **cortesia (isento)** — `calcMesNovo` separa `horas` (só visitas com `cobrarExtra: true`) de `cortesia`; relatórios mostram a linha de cortesia com o valor não cobrado. Modal da visita: "Cobrar a hora extra desta visita".
+- Meses fechados: nenhuma visita até Novembro/2026 passou de 6h → nenhum total muda (Novembro segue R$ 1.385). Cache `esc26-v2.6.0`.
+
 ## v2.5.1 — 2026-11-27 · Celular (prints do iPhone do Isaac)
 - Campos com letra < 16 px faziam o Safari do iPhone ampliar a tela ao tocar (e não voltar): em tela de toque (`pointer:coarse`) input/select/textarea passam a 16 px; `text-size-adjust:100%`.
 - App instalado (`black-translucent` + `viewport-fit=cover`): painel `.hdr` com `padding-top:env(safe-area-inset-top)`; Portal com a capa recuada, abas fixas em `top:env(safe-area-inset-top)` e faixa verde sob o relógio; modais respeitam o topo. Medido a 375 px: sem rolagem lateral em nenhuma aba (painel e Portal). Cache `esc26-v2.5.1`.

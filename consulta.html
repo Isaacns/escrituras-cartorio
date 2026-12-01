@@ -421,6 +421,8 @@ const PACOTE = 4, VAL_ER = 60, VAL_GRAF = 15;
 const NOVO_DESDE = 10, N_VISITAS = 2, N_ER = 2, N_GRAF = 2;
 const SO_GRAF = 'Ida à gráfica'; // serviço avulso: conta só como impressão (R$ 15), não como entrega/retirada
 const VAL_PACOTE = 750, VAL_VISITA = 300, VAL_BLOCO = 35, MIN_VISITA = 360;
+// Meta do plano de manutenção: 4h por visita (só informação). Acima de 6h é cortesia (isento), salvo visita marcada para cobrar.
+const META_VISITA = 240;
 function acordoNovo(mes) { return anoDe(mes) > ANO_BASE || MONTHS.indexOf(nomeMes(mes)) >= NOVO_DESDE; }
 function hm2min(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
 function dataMin(dmy, hm) { const [d, m, y] = String(dmy).split('/').map(Number), t = hm2min(hm); return (t == null || !y) ? null : Date.UTC(y, m - 1, d) / 60000 + t; }
@@ -437,10 +439,11 @@ function calcMesNovo(mes) {
   const idasPF = d.idasPF.length;
   const visitas = d.idasPF.map(p => {
     const min = minVisita(p), exc = min == null ? 0 : Math.max(0, min - MIN_VISITA), blocos = Math.ceil(exc / 30);
-    return { min, exc, blocos, valor: blocos * VAL_BLOCO, aberta: !!p.chegada && !p.saida };
+    return { min, exc, blocos, valor: blocos * VAL_BLOCO, cobrar: p.cobrarExtra === true, aberta: !!p.chegada && !p.saida };
   });
   const vis_extra = Math.max(0, idasPF - N_VISITAS);
-  const blocos = visitas.reduce((s, v) => s + v.blocos, 0), horas = blocos * VAL_BLOCO;
+  const blocos = visitas.reduce((s, v) => s + (v.cobrar ? v.blocos : 0), 0), horas = blocos * VAL_BLOCO;
+  const blocosCort = visitas.reduce((s, v) => s + (v.cobrar ? 0 : v.blocos), 0), cortesia = blocosCort * VAL_BLOCO;
   const er_av = Math.max(0, regs.length - N_ER);
   const graf_t = regs.filter(r => r.grafica === 'Sim').length, graf_av = Math.max(0, graf_t - N_GRAF);
   const dilig = d.diligencias.reduce((s, x) => s + (x.valor || 0), 0);
@@ -453,7 +456,7 @@ function calcMesNovo(mes) {
   return { novo: true, regs, er_av, graf_t, graf_av, nao_idas: 0, idasPF, idasExig: N_VISITAS, emAndamento: false,
            bruto: subtotalER, desconto: 0, dilig, total, er_abatidas: 0, graf_abatidas: 0,
            er_cobradas: er_av, graf_cobradas: graf_av, subtotalER, statuses, grafStatuses,
-           pacote: VAL_PACOTE, servicos, vis_extra, visitas, blocos, horas };
+           pacote: VAL_PACOTE, servicos, vis_extra, visitas, blocos, horas, blocosCort, cortesia };
 }
 const crRow = (l, s, v, cls) => `<div class="cr"><div><b>${l}</b><small>${s}</small></div><span class="vv ${cls}">${v}</span></div>`;
 const repRow = (l, s, v) => `<div class="calc-detail-row"><span>${l}: ${s}</span><span>${v}</span></div>`;
@@ -463,38 +466,44 @@ function detNovoRows(c, row) {
     + row('E/R avulsas', `${c.er_av} × ${R(VAL_ER)} · ${Math.min(c.regs.length, N_ER)} no pacote`, R(c.er_av * VAL_ER), 'c-blue')
     + row('Impressões avulsas', `${c.graf_av} × ${R(VAL_GRAF)} · ${Math.min(c.graf_t, N_GRAF)} no pacote`, R(c.graf_av * VAL_GRAF), 'c-purple')
     + (c.servicos ? row('Idas à gráfica avulsas', `${c.servicos} × ${R(VAL_GRAF)}`, R(c.servicos * VAL_GRAF), 'c-purple') : '')
-    + row('Horas além de 6h', `${c.blocos} bloco(s) de 30 min × ${R(VAL_BLOCO)}`, R(c.horas), 'c-blue');
+    + row('Horas além de 6h (cobradas)', `${c.blocos} bloco(s) de 30 min × ${R(VAL_BLOCO)}`, R(c.horas), 'c-blue')
+    + (c.cortesia ? row('Horas além de 6h — cortesia (isento)', `${c.blocosCort} bloco(s) de 30 min · ${R(c.cortesia)} não cobrados`, 'R$ 0', 'c-green') : '');
 }
 function visitaTempo(v) {
   if (v.aberta) return 'em andamento';
   if (v.min == null) return 'sem horário';
-  return fmtMin(v.min) + (v.exc ? ` · ${fmtMin(v.exc)} além de 6h` : v.min < MIN_VISITA ? ` · ${fmtMin(MIN_VISITA - v.min)} abaixo de 6h` : '');
+  if (v.exc) return fmtMin(v.min) + ` · ${fmtMin(v.exc)} além de 6h (${v.cobrar ? 'cobrado' : 'cortesia'})`;
+  return fmtMin(v.min) + (v.min > META_VISITA ? ` · ${fmtMin(v.min - META_VISITA)} além da meta de 4h` : ' · dentro da meta de 4h');
 }
 function pfNovoHTML(c, d, ce, topo) {
   let dots = ''; for (let i = 0; i < Math.max(N_VISITAS, c.idasPF); i++) dots += `<i class="${i < c.idasPF ? 'f' : 'x'}"></i>`;
   const list = d.idasPF.map((p, i) => {
-    const v = c.visitas[i], val = (i >= N_VISITAS ? VAL_VISITA : 0) + v.valor;
+    const v = c.visitas[i], val = (i >= N_VISITAS ? VAL_VISITA : 0) + (v.cobrar ? v.valor : 0);
     const hor = p.chegada ? ` · ${esc(p.chegada)}–${p.saida ? esc(p.saida) : 'agora'}` : '';
     const btns = ce ? `<button class="delx" title="Editar" data-id="${esc(p.id)}" onclick="openManage('pf',this.dataset.id)">✏️</button><button class="delx" title="Excluir" data-id="${esc(p.id)}" data-m="${esc(curMonth)}" onclick="delMLInline(this.dataset.id,this.dataset.m,'pf')">🗑</button>` : '';
     return `<div class="r"><span class="dot" style="background:${v.aberta ? 'var(--warn)' : 'var(--pac)'}"></span><div class="g"><b>Visita ao cartório${i >= N_VISITAS ? ' (extra)' : ''}</b><span>${esc(p.data)}${hor} · ${visitaTempo(v)}</span></div>${val ? `<span class="v">+${R(val)}</span>` : ''}${btns}</div>`;
   }).join('') || '<div class="nodata">Nenhuma visita registrada</div>';
   const manual = ce ? `<div class="toolbar" style="margin-top:14px"><button class="btn ghost" onclick="openManage('pf')">+ Lançar visita à mão</button></div>` : '';
-  return `${topo}<div class="card score"><div><div class="big">${c.idasPF} <span style="font-size:19px;color:var(--muted)">de ${N_VISITAS}</span></div><div style="color:var(--muted);font-size:12.5px;margin-top:4px">visitas no pacote · cada visita extra ${R(VAL_VISITA)}</div><div style="margin-top:12px;font-size:12px;color:var(--muted)">Até 6h por visita · além disso ${R(VAL_BLOCO * 2)}/h, em blocos de 30 min${c.horas ? ` · neste mês: ${R(c.horas)}` : ''}</div></div><div class="dots">${dots}</div></div>${manual}<div class="card mini2" style="margin-top:14px">${list}</div>`;
+  return `${topo}<div class="card score"><div><div class="big">${c.idasPF} <span style="font-size:19px;color:var(--muted)">de ${N_VISITAS}</span></div><div style="color:var(--muted);font-size:12.5px;margin-top:4px">visitas no pacote · cada visita extra ${R(VAL_VISITA)}</div><div style="margin-top:12px;font-size:12px;color:var(--muted)">Meta do plano: 4h por visita · acima de 6h, ${R(VAL_BLOCO * 2)}/h em blocos de 30 min, como cortesia (isento) salvo visita marcada para cobrar${c.horas ? ` · cobrado neste mês: ${R(c.horas)}` : ''}${c.cortesia ? ` · cortesia: ${R(c.cortesia)}` : ''}</div></div><div class="dots">${dots}</div></div>${manual}<div class="card mini2" style="margin-top:14px">${list}</div>`;
 }
 function repVisitasNovo(c, d) {
   const rows = d.idasPF.map((p, i) => {
     const v = c.visitas[i];
-    const tempo = v.min == null ? '—' : fmtMin(v.min) + (v.min < MIN_VISITA ? ` (${fmtMin(MIN_VISITA - v.min)} abaixo de 6h)` : '');
-    const extra = v.exc ? `${fmtMin(v.exc)} → ${v.blocos} × 30 min` : '—';
-    const val = i < N_VISITAS ? 'Pacote' + (v.valor ? ' + ' + R(v.valor) : '') : R(VAL_VISITA + v.valor);
+    const tempo = v.min == null ? '—' : fmtMin(v.min) + (v.min > META_VISITA ? ` (meta 4h +${fmtMin(v.min - META_VISITA)})` : ' (dentro da meta de 4h)');
+    const extra = v.exc ? `${fmtMin(v.exc)} → ${v.blocos} × 30 min · ${v.cobrar ? R(v.valor) : 'cortesia (isento)'}` : '—';
+    const hx = v.cobrar ? v.valor : 0;
+    const val = i < N_VISITAS ? 'Pacote' + (hx ? ' + ' + R(hx) : '') : R(VAL_VISITA + hx);
     return `<tr><td>${esc(p.data)}</td><td>${esc(p.chegada || '—')}</td><td>${p.saida ? esc(p.saida) : (p.chegada ? 'em andamento' : '—')}</td><td>${tempo}</td><td>${extra}</td><td>${val}</td></tr>`;
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.5.1'; // Portal + PWA + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.6.0'; // Portal + PWA + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista_portal';
 // Novidades (§19) — do CHANGELOG.md, da mais recente para a mais antiga, no que faz sentido para quem consulta
 const NOVIDADES = [
+  { v:'2.6.0', d:'01/12/2026', t:'Meta de 4h por visita', i:[
+    'Cada visita mostra o tempo no cartório comparado à meta de 4h do plano de manutenção.',
+    'Tempo acima de 6h aparece como "cortesia (isento)", com o valor que deixou de ser cobrado.' ] },
   { v:'2.5.1', d:'27/11/2026', t:'Celular: tela no lugar', i:[
     'No iPhone, a tela não amplia mais sozinha ao tocar num campo (senha, busca, formulários).',
     'No app instalado, o topo fica abaixo do relógio e da bateria.' ] },
@@ -824,10 +833,10 @@ function renderReportMes(mes) {
 }
 function renderReportPeriodo(pm) {
   const months = pm.months;
-  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, subtotalER:0, bruto:0, desconto:0, pacote:0, visExtra:0, horas:0, servicos:0 };
+  const agg = { total:0, dilig:0, regs:0, idasPF:0, idasExig:0, subtotalER:0, bruto:0, desconto:0, pacote:0, visExtra:0, horas:0, servicos:0, cortesia:0 };
   const rows = months.map(m => {
     const c = calcMes(m);
-    agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0; agg.servicos += c.servicos||0;
+    agg.total += c.total; agg.dilig += c.dilig; agg.regs += c.regs.length; agg.idasPF += c.idasPF; agg.idasExig += c.idasExig; agg.subtotalER += c.subtotalER; agg.bruto += c.bruto; agg.desconto += c.desconto; agg.pacote += c.pacote||0; agg.visExtra += (c.vis_extra||0)*VAL_VISITA; agg.horas += c.horas||0; agg.cortesia += c.cortesia||0; agg.servicos += c.servicos||0;
     const mk = isFechado(m) ? ' 🔒' : (c.emAndamento ? ' ⏳' : '');
     return `<tr><td>${nomeMes(m)}${mk}</td><td>${c.regs.length}</td><td>${c.idasPF}/${c.idasExig}</td><td>${R(c.subtotalER)}</td><td>${R(c.dilig)}</td><td style="font-weight:700">${R(c.total)}</td></tr>`;
   }).join('');
@@ -847,7 +856,7 @@ function renderReportPeriodo(pm) {
       </tbody></table>
     </div>
     <div class="rep-sec"><h3>Composição do período</h3><div class="calc-detail">
-      ${agg.pacote?`<div class="calc-detail-row"><span>Pacotes mensais (acordo novo)</span><span>${R(agg.pacote)}</span></div><div class="calc-detail-row"><span>Visitas extras</span><span>${R(agg.visExtra)}</span></div><div class="calc-detail-row"><span>Horas além de 6h</span><span>${R(agg.horas)}</span></div>${agg.servicos?`<div class="calc-detail-row"><span>Idas à gráfica avulsas (${agg.servicos})</span><span>${R(agg.servicos*VAL_GRAF)}</span></div>`:''}`:''}<div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
+      ${agg.pacote?`<div class="calc-detail-row"><span>Pacotes mensais (acordo novo)</span><span>${R(agg.pacote)}</span></div><div class="calc-detail-row"><span>Visitas extras</span><span>${R(agg.visExtra)}</span></div><div class="calc-detail-row"><span>Horas além de 6h (cobradas)</span><span>${R(agg.horas)}</span></div>${agg.cortesia?`<div class="calc-detail-row"><span>Horas além de 6h — cortesia (isento): ${R(agg.cortesia)} não cobrados</span><span>R$ 0</span></div>`:''}${agg.servicos?`<div class="calc-detail-row"><span>Idas à gráfica avulsas (${agg.servicos})</span><span>${R(agg.servicos*VAL_GRAF)}</span></div>`:''}`:''}<div class="calc-detail-row"><span>Bruto acumulado</span><span>${R(agg.bruto)}</span></div>
       <div class="calc-detail-row" style="color:var(--red)"><span>Abatimentos (não-idas)</span><span>− ${R(agg.desconto)}</span></div>
       <div class="calc-detail-row"><span>Subtotal E/R</span><span>${R(agg.subtotalER)}</span></div>
       <div class="calc-detail-row" style="color:var(--gold)"><span>Diligências</span><span>${R(agg.dilig)}</span></div>
