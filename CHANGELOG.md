@@ -2,6 +2,10 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.5.1 — 2026-11-27 · Celular (prints do iPhone do Isaac)
+- Campos com letra < 16 px faziam o Safari do iPhone ampliar a tela ao tocar (e não voltar): em tela de toque (`pointer:coarse`) input/select/textarea passam a 16 px; `text-size-adjust:100%`.
+- App instalado (`black-translucent` + `viewport-fit=cover`): painel `.hdr` com `padding-top:env(safe-area-inset-top)`; Portal com a capa recuada, abas fixas em `top:env(safe-area-inset-top)` e faixa verde sob o relógio; modais respeitam o topo. Medido a 375 px: sem rolagem lateral em nenhuma aba (painel e Portal). Cache `esc26-v2.5.1`.
+
 ## v2.5.0 — 2026-11-27 · Virada de ano (decisão do Isaac na Mesa: "um ano por vez, com seletor de ano")
 - Chaves: 2026 segue "Janeiro"…"Dezembro" (base intocada, sem migração); de 2027 em diante "Janeiro/2027". Helpers `chaveMes`, `nomeMes`, `anoDe`, `mesesDoAno`, `rotulo`, `anosDisponiveis` (2026 até o maior entre o ano atual e os anos da base), `chaveHoje`.
 - `acordoNovo`: ano > 2026 ou mês ≥ Novembro. `calcMes` não mudou.

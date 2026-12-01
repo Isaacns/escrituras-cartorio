@@ -309,6 +309,14 @@ body.has-upd .pfoot{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))
   .kpi .ring{animation:none!important;opacity:1!important;transform:none!important}
 }
 .mnav select{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;font:inherit;font-size:12.5px;font-weight:800;min-height:40px;padding:0 6px;cursor:pointer;border-radius:7px}.mnav select:focus-visible{outline:2px solid currentColor}.mnav select option{color:#16181c;background:#fff}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* iPhone: campo com letra < 16px faz o Safari ampliar a tela ao tocar (e não volta) */
+@media (pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
+.overlay{padding-top:max(14px,env(safe-area-inset-top,0px))}
+/* app instalado (barra de status transparente): capa e abas fixas não ficam sob o relógio */
+.phero{padding-top:calc(22px + env(safe-area-inset-top,0px))}
+.ptabs{top:env(safe-area-inset-top,0px)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:#0b3324;z-index:31;pointer-events:none}
 </style>
 </head>
 <body>
@@ -483,10 +491,13 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.5.0'; // Portal + PWA + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.5.1'; // Portal + PWA + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista_portal';
 // Novidades (§19) — do CHANGELOG.md, da mais recente para a mais antiga, no que faz sentido para quem consulta
 const NOVIDADES = [
+  { v:'2.5.1', d:'27/11/2026', t:'Celular: tela no lugar', i:[
+    'No iPhone, a tela não amplia mais sozinha ao tocar num campo (senha, busca, formulários).',
+    'No app instalado, o topo fica abaixo do relógio e da bateria.' ] },
   { v:'2.5.0', d:'27/11/2026', t:'Virada de ano', i:[
     'Seletor de ano ao lado do mês: 2026 continua disponível para consulta e cada ano novo aparece sozinho.',
     'Relatórios seguem o ano escolhido.' ] },
