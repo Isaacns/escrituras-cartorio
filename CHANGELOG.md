@@ -2,6 +2,12 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.6.1 — 2026-12-02 · Total gravado no fechamento do mês
+- `fecharMes` grava `config.fechamento = { total, em, versao }`; `calcMes` virou um invólucro de `calcMesRegra`: mês **fechado** com total gravado exibe esse total (`c.totalRegra` guarda o recalculado; `c.divergente` avisa se a regra atual daria outro valor).
+- Reabrir não apaga o registro; fechar de novo regrava. Confirmação de fechamento mostra o total.
+- Meses fechados antes da 2.6.1: `gravarFechamentosFaltantes()` grava uma vez o valor atual (`retroativo: true`), só com sessão de admin e base vinda do servidor (`dbServidor`, zerado a cada `apiLoad`), e só no `boot()` logo após a leitura — nunca no login, para não sobrescrever o servidor com base velha. A confirmação de fechamento mostra o total já com `emAndamento=false` (o mesmo que é gravado).
+- Fechamento e relatório mostram "Valor gravado no fechamento em …". Cache `esc26-v2.6.1`.
+
 ## v2.6.0 — 2026-12-01 · Meta de 4h + excedente como cortesia (decisão do Isaac)
 - Tempo segue contado só no cartório (chegada → saída); deslocamento = R$ 300 da visita.
 - `META_VISITA = 240`: relógio e listas mostram a meta do plano (4h). Limite do contrato segue 6h (`MIN_VISITA`).

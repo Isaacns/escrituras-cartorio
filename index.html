@@ -669,10 +669,14 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.6.0'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.6.1'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista';
 // Novidades (§19) — espelha o CHANGELOG.md, da mais recente para a mais antiga (todas as versões)
 const NOVIDADES = [
+  { v:'2.6.1', d:'02/12/2026', t:'Total gravado no fechamento', i:[
+    'Ao fechar o mês, o total fica gravado e passa a ser o valor oficial dele; mudança futura de regra não altera mês já fechado.',
+    'Os meses já fechados receberam o registro do total uma única vez, com o valor que já mostravam.',
+    'Em Fechamento e no relatório aparece a data em que o valor foi gravado.' ] },
   { v:'2.6.0', d:'01/12/2026', t:'Meta de 4h por visita', i:[
     'O tempo continua contando só no cartório (de "Cheguei" a "Encerrar"); o deslocamento já é pago pelos R$ 300 da visita.',
     'O relógio da visita mostra a meta do plano de manutenção: 4h.',
@@ -778,7 +782,7 @@ async function encerrarVisita() {
   toast('Visita encerrada: ' + fmtMin(minVisita(a.p)));
 }
 setInterval(() => document.querySelectorAll('[data-desde]').forEach(el => { el.textContent = fmtMin(decorrido(+el.dataset.desde)); }), 30000);
-function calcMes(mes) {
+function calcMesRegra(mes) {
   if (acordoNovo(mes)) return calcMesNovo(mes);
   const d = DB[mes] || emptyMonth();
   const cfg = d.config || {};
@@ -825,6 +829,14 @@ function calcMes(mes) {
   return { regs, er_av, graf_t, nao_idas, idasPF, idasExig, emAndamento,
            bruto, desconto, dilig, total, er_abatidas, graf_abatidas,
            er_cobradas, graf_cobradas, subtotalER, statuses, grafStatuses };
+}
+
+// Mês fechado vale o total GRAVADO no fechamento (config.fechamento.total) — regra futura não altera mês já cobrado.
+function calcMes(mes) {
+  const c = calcMesRegra(mes), cfg = (DB[mes] && DB[mes].config) || {};
+  const f = cfg.fechado === true ? cfg.fechamento : null;
+  if (f && typeof f.total === 'number' && isFinite(f.total)) { c.totalRegra = c.total; c.total = f.total; c.fechamento = f; c.divergente = f.total !== c.totalRegra; }
+  return c;
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -874,18 +886,20 @@ function jsonpLoad() {
     document.head.appendChild(s);
   });
 }
+let dbServidor = false; // true só quando a base veio do servidor nesta carga
 async function apiLoad() {
+  dbServidor = false;
   if (!API_URL || API_URL === 'COLE_SUA_URL_AQUI') { const l = lsLoad(); DB = l || buildSeed(); sync('ok', l ? 'Dados locais' : 'Dados de exemplo'); return; }
   try {
     sync('sync');
     const j = await jsonpLoad();
-    if (j && j.ok && j.data && Object.keys(j.data).length > 0) { DB = j.data; lsSave(); sync('ok'); return; }
+    if (j && j.ok && j.data && Object.keys(j.data).length > 0) { DB = j.data; dbServidor = true; lsSave(); sync('ok'); return; }
     throw new Error();
   } catch (e) {
     try {
       const r = await fetch(API_URL + '?token=' + encodeURIComponent(API_TOKEN), { cache: 'no-cache' });
       const j = await r.json();
-      if (j.ok && j.data && Object.keys(j.data).length > 0) { DB = j.data; lsSave(); sync('ok'); return; }
+      if (j.ok && j.data && Object.keys(j.data).length > 0) { DB = j.data; dbServidor = true; lsSave(); sync('ok'); return; }
     } catch (e2) { }
     const l = lsLoad(); DB = l || buildSeed(); sync(l ? 'ok' : 'err', l ? 'Dados locais' : 'Sem conexão');
   }
@@ -1201,18 +1215,31 @@ function avisoFechado(){ toast('Mês fechado — somente leitura e relatórios. 
 function fecharMes(){
   if(!isAdmin) return;
   const ab = visitaAberta(); if (ab && ab.mes === curMonth) { toast('Encerre a visita em andamento antes de fechar o mês', true); return; }
-  if(!confirm('Fechar o mês de '+rotulo(curMonth)+'? Ele ficará somente leitura até ser reaberto.')) return;
   if(!DB[curMonth]) DB[curMonth] = emptyMonth();
   if(!DB[curMonth].config) DB[curMonth].config = {};
+  const cfg = DB[curMonth].config, antes = cfg.emAndamento;
+  cfg.emAndamento = false; // consolida o cálculo ao fechar — a confirmação mostra exatamente o valor que será gravado
+  const total = calcMesRegra(curMonth).total;
+  if(!confirm('Fechar o mês de '+rotulo(curMonth)+' com total de '+R(total)+'? O valor fica gravado e o mês, somente leitura até ser reaberto.')) { cfg.emAndamento = antes; return; }
+  cfg.fechamento = { total, em: agoraBR(), versao: APP_VERSION };
   DB[curMonth].config.fechado = true;
-  DB[curMonth].config.emAndamento = false; // consolida o cálculo ao fechar
   apiSave(); renderAll(); toast('Mês '+rotulo(curMonth)+' fechado');
+}
+function agoraBR(){ const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+// Meses fechados antes da 2.6.1 não têm o total gravado: grava uma vez o valor atual (igual ao cobrado — nenhuma regra mudou mês fechado).
+// Só com a base vinda do servidor e sessão de admin, para nunca gravar a partir de cache local.
+// Roda só no boot(), logo após apiLoad() — base recém-lida; nunca no login (a base em memória pode estar velha).
+function gravarFechamentosFaltantes(){
+  if (!isAdmin || !sessao || !dbServidor || !DB) return;
+  let n = 0;
+  Object.keys(DB).forEach(m => { const cfg = DB[m] && DB[m].config; if (cfg && cfg.fechado === true && !(cfg.fechamento && typeof cfg.fechamento.total === 'number')) { cfg.fechamento = { total: calcMesRegra(m).total, em: agoraBR(), versao: APP_VERSION, retroativo: true }; n++; } });
+  if (n) { apiSave(); renderApp(); }
 }
 function reabrirMes(){
   if(!isAdmin) return;
   if(!DB[curMonth]) DB[curMonth] = emptyMonth();
   if(!DB[curMonth].config) DB[curMonth].config = {};
-  DB[curMonth].config.fechado = false;
+  DB[curMonth].config.fechado = false; // o total gravado fica guardado; ao fechar de novo, é regravado
   apiSave(); renderAll(); toast('Mês '+rotulo(curMonth)+' reaberto para edição');
 }
 function savePFExig() {
@@ -1534,6 +1561,7 @@ function renderReportMes(mes) {
         <div class="calc-detail-row" style="color:var(--blue)"><span>Subtotal E/R</span><span>${R(c.subtotalER)}</span></div>`}
         <div class="calc-detail-row" style="color:var(--gold)"><span>Diligências</span><span>${R(c.dilig)}</span></div>
         <div class="calc-detail-row" style="font-weight:700"><span>TOTAL A RECEBER</span><span style="color:var(--pac)">${R(c.total)}</span></div>
+        ${c.fechamento?`<div class="calc-detail-row" style="font-size:12px;color:var(--muted)"><span>Valor gravado no fechamento${c.fechamento.em?' em '+esc(c.fechamento.em):''}${c.divergente?` · pela regra atual seria ${R(c.totalRegra)}`:''}</span><span></span></div>`:''}
       </div>
     </div>` : ''}
     <div class="rep-sec">
@@ -1647,7 +1675,9 @@ function sectionHTML(s,c,d){
         : `<div class="cr"><div><b>Abatimento não-idas PF</b></div><span class="vv c-green">R$ 0</span></div>`}
       <div class="cr"><div><b>Subtotal E/R</b></div><span class="vv c-blue">${R(c.subtotalER)}</span></div>`}
       <div class="cr"><div><b>Diligências</b></div><span class="vv c-gold">${R(c.dilig)}</span></div>
-      <div class="cr tot"><span>Total a Receber</span><span class="vv">${R(c.total)}</span></div></div>
+      <div class="cr tot"><span>Total a Receber</span><span class="vv">${R(c.total)}</span></div>
+      ${c.fechamento?`<div class="cr"><div><small>🔒 Valor gravado no fechamento${c.fechamento.em?' em '+esc(c.fechamento.em):''}${c.fechamento.retroativo?' (registro retroativo)':''}${c.divergente?` · pela regra atual seria ${R(c.totalRegra)}`:''}</small></div></div>`:''}
+      </div>
       <div class="toolbar" style="margin-top:14px">${
         isFechado(curMonth)
           ? `<span class="chip" style="background:var(--areia-bg);color:var(--muted)">🔒 Mês fechado — somente leitura</span>${isAdmin?`<button class="btn" onclick="reabrirMes()">🔓 Reabrir mês</button>`:''}`
@@ -1855,7 +1885,7 @@ async function boot(){
     renderUser();
   } else { sessao = null; }
   renderApp();
-  if(isAdmin) novidadesAuto();
+  if(isAdmin) { novidadesAuto(); gravarFechamentosFaltantes(); }
   setInterval(async()=>{ if(!isAdmin && document.getElementById('login-screen').classList.contains('gone')){ await apiLoad(); renderApp(); } }, 60000);
 }
 try{document.getElementById('appver').textContent='Escrituras v'+APP_VERSION;}catch(e){}
