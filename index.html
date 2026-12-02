@@ -669,10 +669,13 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.6.1'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.7.0'; // Opção C + PWA + compartilhar + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista';
 // Novidades (§19) — espelha o CHANGELOG.md, da mais recente para a mais antiga (todas as versões)
 const NOVIDADES = [
+  { v:'2.7.0', d:'02/12/2026', t:'Cada ano guardado separado', i:[
+    'Os dados de cada ano ficam guardados separados no servidor; o espaço não acaba mais com a virada dos anos.',
+    'Nada muda no uso: o seletor de ano continua igual.' ] },
   { v:'2.6.1', d:'02/12/2026', t:'Total gravado no fechamento', i:[
     'Ao fechar o mês, o total fica gravado e passa a ser o valor oficial dele; mudança futura de regra não altera mês já fechado.',
     'Os meses já fechados receberam o registro do total uma única vez, com o valor que já mostravam.',
@@ -910,8 +913,9 @@ async function apiSave() {
   sync('sync', 'Salvando...');
   const body = new URLSearchParams();
   const json = JSON.stringify(DB);
-  // A base inteira mora numa célula da planilha (servidor recusa acima de 45 mil caracteres): avisa com folga.
-  if (json.length > 38000) toast(`Base com ${json.length.toLocaleString('pt-BR')} de 45.000 caracteres: hora de separar os anos (ver BRIEFING).`, true);
+  // Cada ano mora numa célula da planilha (servidor recusa ano acima de 45 mil caracteres): avisa com folga.
+  { const porAno = {}; Object.keys(DB).forEach(k => { const a = anoDe(k); (porAno[a] = porAno[a] || {})[k] = DB[k]; });
+    Object.keys(porAno).forEach(a => { const n = JSON.stringify(porAno[a]).length; if (n > 38000) toast(`Ano ${a} com ${n.toLocaleString('pt-BR')} de 45.000 caracteres (ver BRIEFING).`, true); }); }
   body.set('action', 'save'); body.set('data', json); body.set('token', API_TOKEN);
   if (sessao) body.set('sessao', sessao);
   try {

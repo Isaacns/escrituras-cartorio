@@ -497,10 +497,12 @@ function repVisitasNovo(c, d) {
   }).join('');
   return `<div class="rep-sec"><h3>Visitas ao cartório (${c.idasPF} · ${N_VISITAS} no pacote)</h3><table class="rep-table"><thead><tr><th>Data</th><th>Chegada</th><th>Saída</th><th>Tempo</th><th>Além de 6h</th><th>Valor</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-const APP_VERSION = '2.6.1'; // Portal + PWA + aviso de versão nova/Novidades (§19)
+const APP_VERSION = '2.7.0'; // Portal + PWA + aviso de versão nova/Novidades (§19)
 const NOVKEY = 'esc26_nov_vista_portal';
 // Novidades (§19) — do CHANGELOG.md, da mais recente para a mais antiga, no que faz sentido para quem consulta
 const NOVIDADES = [
+  { v:'2.7.0', d:'02/12/2026', t:'Cada ano guardado separado', i:[
+    'Os dados de cada ano ficam guardados separados no servidor, sem limite de espaço com a virada dos anos.' ] },
   { v:'2.6.1', d:'02/12/2026', t:'Total gravado no fechamento', i:[
     'Mês fechado mostra o total gravado no dia do fechamento, com a data.' ] },
   { v:'2.6.0', d:'01/12/2026', t:'Meta de 4h por visita', i:[

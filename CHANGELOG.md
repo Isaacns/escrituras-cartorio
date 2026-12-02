@@ -2,6 +2,12 @@
 
 Esquema de versão: `APP_VERSION` (const no `index.html`/`consulta.html`), também exibido no rodapé da sidebar.
 
+## v2.7.0 — 2026-12-02 · Armazenamento por ano (backend "anos-1")
+- `Code-AUTH.gs`: a aba `dados` guarda um JSON por ano — A2 = 2026 (layout antigo, B2 = 2026), linha 3+ = coluna A JSON / coluna B ano. Limite de 45 mil caracteres passa a ser POR ANO (teto total de sanidade 2 mi). Save separa por ano e só regrava/historia o ano que mudou (`historico` ganha coluna D = ano). GET junta tudo e devolve `backend: 'anos-1'`. Ano fora de 2026–2100 = 400.
+- API inalterada: painel, portal, widget e app Visita seguem lendo/gravando a base inteira. Front: aviso de tamanho agora por ano. Cache `esc26-v2.7.0`.
+- Backup do backend anterior: `_auth-2026-09-11/_backup-Code-AUTH-2026-12-02-antes-anos.gs`.
+- Grava 2026 (A2) por último; leitura ignora linha 3+ sem ano válido em B. **Rollback** para o backend antigo: editar só 2026 enquanto estiver nele (2027+ fica invisível e a linha própria do ano prevaleceria ao voltar). Verificador cego: APROVADO com ressalvas (R1, 02/12/2026).
+
 ## v2.6.1 — 2026-12-02 · Total gravado no fechamento do mês
 - `fecharMes` grava `config.fechamento = { total, em, versao }`; `calcMes` virou um invólucro de `calcMesRegra`: mês **fechado** com total gravado exibe esse total (`c.totalRegra` guarda o recalculado; `c.divergente` avisa se a regra atual daria outro valor).
 - Reabrir não apaga o registro; fechar de novo regrava. Confirmação de fechamento mostra o total.
